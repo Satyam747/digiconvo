@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; manifest-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src https://cdnjs.cloudflare.com; img-src 'self' https: data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; form-action 'self'; base-uri 'none'; object-src 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Live Order Display</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+<link rel="stylesheet" href="customer.css">
+<style>
+  body.page-token{margin:0;padding:24px;background:var(--bg-main,#f7f5f0);color:#18181b;font-family:system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums;}
+  .tokHead{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border-col,#e5dfd3);padding-bottom:16px;margin-bottom:22px;flex-wrap:wrap;gap:12px;}
+  .tokGrid{display:grid;grid-template-columns:1fr 1fr;gap:22px;}
+  .tokCol{background:#ffffff;border:1px solid var(--border-col,#e5dfd3);border-radius:18px;padding:20px;min-height:70vh;box-shadow:0 4px 18px rgba(15,23,42,.05);}
+  .tokCol.prep{border-top:4px solid #d97706;}
+  .tokCol.ready{border-top:4px solid #16a34a;}
+  .tokCol h2{margin:0 0 16px;font-size:22px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid #ece7dd;}
+  .tokCntPill{background:#f4f1ea;color:#18181b;padding:3px 12px;border-radius:99px;font-size:17px;font-weight:800;}
+  .tokList{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:14px;}
+  .tokCard{border-radius:14px;padding:18px 14px;text-align:center;background:#fffbeb;border:1.5px solid #fcd34d;box-shadow:0 2px 8px rgba(180,83,9,.06);transition:transform .2s;}
+  .tokCard.ready{border-color:#22c55e;background:#f0fdf4;box-shadow:0 4px 14px rgba(22,163,74,.12);animation:tokReadyPulse 2.4s infinite;}
+  @keyframes tokReadyPulse{0%,100%{box-shadow:0 0 0 0 rgba(22,163,74,.25)}50%{box-shadow:0 0 0 7px rgba(22,163,74,0)}}
+  .tokNum{font-size:34px;font-weight:900;letter-spacing:.3px;color:#18181b;}
+  .tokCard.ready .tokNum{color:#15803d;}
+  .tokMeta{font-size:13.5px;color:#57534e;margin-top:6px;font-weight:600;}
+  .tokClockBadge{background:#ffffff;border:1px solid var(--border-col,#e5dfd3);padding:8px 16px;border-radius:12px;font-size:20px;font-weight:800;color:var(--primary,#9a6b2f);box-shadow:0 2px 6px rgba(15,23,42,.04);}
+  @media(max-width:760px){.tokGrid{grid-template-columns:1fr}.tokCol{min-height:auto;}}
+</style>
+</head>
+<body class="page-token">
+<div class="tokHead">
+  <div><h1 id="tokRestName" style="margin:0;font-size:26px;font-weight:900;letter-spacing:-.02em;color:#18181b;">Order Status Board</h1><div style="font-size:13.5px;color:#57534e;margin-top:4px;">Live Counter Display &bull; Watch for green tokens when ready for pickup</div></div>
+  <div id="tokClock" class="tokClockBadge">--:--</div>
+</div>
+<div class="tokGrid">
+  <div class="tokCol prep">
+    <h2 style="color:#b45309;"><span><i class="fa-solid fa-fire-burner"></i> Now Preparing</span><span id="prepCnt" class="tokCntPill">0</span></h2>
+    <div id="prepList" class="tokList"></div>
+  </div>
+  <div class="tokCol ready">
+    <h2 style="color:#15803d;"><span><i class="fa-solid fa-bell-concierge"></i> Ready for Pickup</span><span id="readyCnt" class="tokCntPill">0</span></h2>
+    <div id="readyList" class="tokList"></div>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" crossorigin="anonymous"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script src="token.js"></script>
+</body>
+</html>
