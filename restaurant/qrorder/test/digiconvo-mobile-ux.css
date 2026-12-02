@@ -1,9 +1,8 @@
 /*=================================================================
-  DIGICONVO POS — PREMIUM ANDROID / MOBILE EXPERIENCE (v2.0)
+  DIGICONVO POS — PREMIUM ANDROID / MOBILE EXPERIENCE (v2.1)
   100% scoped to @media (max-width: 768px) — ZERO desktop impact.
 =================================================================*/
 
-/* Hidden completely on desktop/laptop (>768px) */
 #dcBottomNav,
 #dcMoreSheetBackdrop,
 #dcMoreSheet,
@@ -12,72 +11,86 @@
 }
 
 @media (max-width: 768px) {
-  /* ---- Global Native Feel ---- */
   * {
     -webkit-tap-highlight-color: transparent;
   }
-    html {
-    height: auto !important;
-    overflow: visible !important;
-  }
-  body {
-    height: auto !important;
-    min-height: 100vh;
-    overflow-x: clip !important;
-    overflow-y: visible !important;
+
+  /* ---- 1. Locked Native App Shell + Single Smooth Scroller ---- */
+  html, body {
+    height: 100% !important;
+    width: 100% !important;
+    overflow: hidden !important;
     display: block !important;
     background: #f4f2ec;
+  }
+  #app {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100% !important;
+    height: 100dvh !important;
+    width: 100% !important;
+    overflow: hidden !important;
+  }
+  body.dc-mobile-nav-ready .sidebar {
+    display: none !important;
+  }
+  .main {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+  .page {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch !important;
+    touch-action: pan-y !important;
+    padding: 14px 14px 104px !important;
+  }
+  #v8kds.page.active {
+    display: flex !important;
+    flex-direction: column !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch !important;
+    touch-action: pan-y !important;
+    padding: 12px 12px 104px !important;
+  }
+
+  /* ---- Touch & Input Polish ---- */
+  input, select, textarea {
+    font-size: 16px !important;
   }
   button {
     touch-action: manipulation;
   }
-  
-  #app {
-    display: flex !important;
-    flex-direction: column !important;
-    height: auto !important;
-    min-height: 100vh;
-    width: 100% !important;
-    overflow: visible !important;
-  }
-  input, select, textarea {
-    font-size: 16px !important; /* Prevents Android WebView zoom-on-focus */
-  }
-  button, .navItem, .v8PosItemBtn, .tableCard, .statCard, .dashStagePill, .kdsItem, .dc-bnav-btn, .dc-sheet-item {
+  button, .v8PosItemBtn, .tableCard, .statCard, .dashStagePill, .dc-bnav-btn, .dc-sheet-item {
     user-select: none;
     -webkit-user-select: none;
-    transition: transform .12s cubic-bezier(.2, .8, .2, 1), background .15s, border-color .15s, box-shadow .15s;
+    transition: transform .12s cubic-bezier(.2, .8, .2, 1), background .15s, border-color .15s;
   }
   button:active, .v8PosItemBtn:active, .tableCard:active, .dashStagePill:active, .dc-bnav-btn:active, .dc-sheet-item:active {
     transform: scale(.965);
   }
 
-  /* ---- Hide Desktop Sidebar (Replaced by Native 5-Tab Bottom Bar + More Sheet) ---- */
-  body.dc-mobile-nav-ready .sidebar {
-    display: none !important;
-  }
-
-  /* ---- 1. Single Sleek Native Top App Bar ---- */
-  .main {
-    flex: 1;
-    width: 100% !important;
-    height: auto !important;
-    overflow: visible !important;
-    min-width: 0;
-  }
+  /* ---- 2. Single Sleek Top App Bar ---- */
   .topbar {
-    position: sticky;
-    top: 0;
+    position: relative !important;
+    flex-shrink: 0 !important;
     z-index: 800;
     height: 58px !important;
     padding: 0 14px !important;
     flex-wrap: nowrap !important;
     gap: 8px;
-    background: rgba(255, 255, 255, .96) !important;
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    background: #ffffff !important;
     border-bottom: 1px solid var(--border);
-    box-shadow: 0 2px 12px rgba(15, 23, 42, .05);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, .05);
   }
   .restaurantTitle {
     font-size: 17.5px !important;
@@ -114,13 +127,7 @@
     justify-content: center;
   }
 
-  /* ---- 2. Page Container & Section Headers ---- */
-  .page {
-    padding: 14px 14px 104px !important;
-    overflow: visible !important;
-    height: auto !important;
-    min-height: calc(100vh - 58px);
-  }
+  /* ---- 3. Section Headers & Horizontal Swipe Strips ---- */
   .sectionHeader {
     margin-bottom: 12px !important;
     gap: 8px !important;
@@ -137,8 +144,25 @@
   .headerTools > *, .reportBar > * {
     flex: 1 1 auto;
   }
+  .v8ChipRow, .stagePills, .dgcInsightBar, .kdsOverviewGrid, .hqTabBar {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch !important;
+    touch-action: pan-x pan-y !important;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  .v8ChipRow::-webkit-scrollbar,
+  .stagePills::-webkit-scrollbar,
+  .dgcInsightBar::-webkit-scrollbar,
+  .kdsOverviewGrid::-webkit-scrollbar,
+  .hqTabBar::-webkit-scrollbar {
+    display: none;
+  }
 
-  /* ---- 3. Dashboard: Compact 2x2 Live Stage + Vertical KPI Cards ---- */
+  /* ---- 4. Dashboard: 2x2 Live Stage + Vertical KPI Cards ---- */
   .dashStageBar {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -150,13 +174,8 @@
     border-radius: 14px !important;
     box-shadow: 0 2px 8px rgba(15, 23, 42, .04);
   }
-  .dashStagePill span {
-    font-size: 12px !important;
-    gap: 6px !important;
-  }
-  .dashStagePill strong {
-    font-size: 20px !important;
-  }
+  .dashStagePill span { font-size: 12px !important; gap: 6px !important; }
+  .dashStagePill strong { font-size: 20px !important; }
 
   .statsGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -177,61 +196,17 @@
     border-radius: 10px !important;
     font-size: 15px !important;
   }
-  .statCard h3 {
-    font-size: 21px !important;
-    line-height: 1.15 !important;
-    margin-bottom: 2px !important;
-  }
-  .statCard p {
-    font-size: 12.5px !important;
-    line-height: 1.3;
-  }
-  .statCard small {
-    font-size: 11px !important;
-    line-height: 1.3;
-  }
-  .dgcInsightBar {
-    flex-wrap: nowrap !important;
-    overflow-x: auto;
-    padding-bottom: 4px;
-    scrollbar-width: none;
-  }
-  .dgcInsightBar::-webkit-scrollbar { display: none; }
+  .statCard h3 { font-size: 21px !important; line-height: 1.15 !important; margin-bottom: 2px !important; }
+  .statCard p { font-size: 12.5px !important; line-height: 1.3; }
+  .statCard small { font-size: 11px !important; line-height: 1.3; }
   .dgcInsightPill { flex-shrink: 0; }
 
-  /* ---- 4. Quick POS: Ultra-Fast Thumb Billing ---- */
-  .v8PosLayout {
-    grid-template-columns: 1fr !important;
-    gap: 12px !important;
-  }
-  .posChannelTabs {
-    display: grid !important;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px !important;
-    width: 100%;
-  }
-  .posChanTab {
-    justify-content: center;
-    padding: 9px 6px !important;
-    font-size: 12px !important;
-  }
-  .v8ChipRow {
-    flex-wrap: nowrap !important;
-    overflow-x: auto;
-    padding-bottom: 4px;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-  .v8ChipRow::-webkit-scrollbar { display: none; }
-  .v8Pill {
-    flex-shrink: 0;
-    padding: 7px 13px !important;
-    font-size: 12.5px !important;
-  }
-  .v8PosMenuGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 9px !important;
-  }
+  /* ---- 5. Quick POS ---- */
+  .v8PosLayout { grid-template-columns: 1fr !important; gap: 12px !important; }
+  .posChannelTabs { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 6px !important; width: 100%; }
+  .posChanTab { justify-content: center; padding: 9px 6px !important; font-size: 12px !important; }
+  .v8Pill { flex-shrink: 0; padding: 7px 13px !important; font-size: 12.5px !important; }
+  .v8PosMenuGrid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 9px !important; }
   .v8PosItemBtn {
     padding: 12px !important;
     border-radius: 14px !important;
@@ -246,8 +221,6 @@
     border: 1.5px solid #e6d5b8 !important;
     box-shadow: 0 6px 20px rgba(15, 23, 42, .06) !important;
   }
-
-  /* Floating Jump-to-Cart Pill on Quick POS */
   #dcPosJumpBar {
     position: fixed;
     left: 14px;
@@ -266,9 +239,7 @@
     font-weight: 700;
     cursor: pointer;
   }
-  #dcPosJumpBar.show {
-    display: flex;
-  }
+  #dcPosJumpBar.show { display: flex; }
   #dcPosJumpBar .dc-jump-cta {
     background: var(--accent);
     color: #ffffff;
@@ -278,91 +249,25 @@
     font-weight: 800;
   }
 
-  /* ---- 5. Orders & Kitchen KDS ---- */
-  .stageFilterBar {
-    gap: 8px !important;
-  }
-  .stagePills {
-    flex-wrap: nowrap !important;
-    overflow-x: auto;
-    width: 100%;
-    padding-bottom: 4px;
-    scrollbar-width: none;
-  }
-  .stagePills::-webkit-scrollbar { display: none; }
-  .stagePillBtn {
-    flex-shrink: 0;
-    padding: 8px 13px !important;
-  }
-  .kdsBoard {
-    grid-template-columns: 1fr !important;
-    gap: 12px !important;
-  }
-  .kdsColumn {
-    min-height: auto !important;
-    padding: 10px !important;
-  }
-  .kdsItem {
-    border-radius: 14px !important;
-    padding: 14px !important;
-  }
-  #v8kds.page.active {
-    padding: 12px 12px 104px !important;
-    overflow: visible !important;
-    height: auto !important;
-  }
-  .kdsOverviewGrid {
-    display: flex !important;
-    overflow-x: auto;
-    gap: 8px !important;
-    padding-bottom: 4px;
-    scrollbar-width: none;
-  }
-  .kdsOverviewGrid::-webkit-scrollbar { display: none; }
-  .kdsStatTile {
-    flex: 0 0 116px;
-    padding: 10px 11px !important;
-  }
-  .kdsColumns3 {
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 12px !important;
-  }
-  .kdsColPanel {
-    flex: none !important;
-    width: 100% !important;
-    max-height: none !important;
-  }
-  .kdsColBody {
-    max-height: none !important;
-  }
+  /* ---- 6. Orders, KDS & 2-Column Floor Tables ---- */
+  .stageFilterBar { gap: 8px !important; }
+  .stagePillBtn { flex-shrink: 0; padding: 8px 13px !important; }
+  .kdsBoard { grid-template-columns: 1fr !important; gap: 12px !important; }
+  .kdsColumn { min-height: auto !important; padding: 10px !important; }
+  .kdsItem { border-radius: 14px !important; padding: 14px !important; }
+  .kdsStatTile { flex: 0 0 116px; padding: 10px 11px !important; }
+  .kdsColumns3 { display: flex !important; flex-direction: column !important; gap: 12px !important; flex: none !important; }
+  .kdsColPanel { flex: none !important; width: 100% !important; max-height: none !important; }
+  .kdsColBody { max-height: none !important; overflow: visible !important; }
 
-  /* ---- 6. Tables: Compact 2-Column Floor View ---- */
-  .tablesGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 10px !important;
-  }
-  .tableCard {
-    padding: 13px 10px !important;
-    border-radius: 16px !important;
-  }
-  .tableCard h2 {
-    font-size: 21px !important;
-    margin-bottom: 6px !important;
-  }
-  .tableAmtBig {
-    font-size: 16px !important;
-  }
-  .tableButtons {
-    gap: 6px !important;
-    margin-top: 10px !important;
-  }
-  .tableButtons button {
-    padding: 9px 6px !important;
-    font-size: 12px !important;
-  }
+  .tablesGrid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+  .tableCard { padding: 13px 10px !important; border-radius: 16px !important; }
+  .tableCard h2 { font-size: 21px !important; margin-bottom: 6px !important; }
+  .tableAmtBig { font-size: 16px !important; }
+  .tableButtons { gap: 6px !important; margin-top: 10px !important; }
+  .tableButtons button { padding: 9px 6px !important; font-size: 12px !important; }
 
-  /* ---- 7. Buttons, Forms, Tables & Native Bottom-Sheet Modals ---- */
+  /* ---- 7. Buttons, Forms, Tables & Bottom-Sheet Modals ---- */
   .primaryButton, .secondaryButton, .dangerButton, .billBtn, .kotBtn, .payBtn, .prepareBtn, .readyBtn, .serveBtn, .cancelBtn {
     min-height: 44px;
     border-radius: 11px !important;
@@ -379,8 +284,9 @@
   }
   .dataTable {
     display: block;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    touch-action: pan-x pan-y !important;
     white-space: nowrap;
   }
   .panel, .settingCard, .reportCard, .dgcChartCard {
@@ -388,11 +294,7 @@
     padding: 16px !important;
   }
 
-  /* Native Android Bottom-Sheet Modal */
-  .modal {
-    padding: 0 !important;
-    align-items: flex-end !important;
-  }
+  .modal { padding: 0 !important; align-items: flex-end !important; }
   .modalBox, .modalBox.narrow, .modalBox.wide {
     width: 100% !important;
     max-width: 100% !important;
@@ -401,16 +303,12 @@
     max-height: 90vh;
     animation: dcSheetUp .2s cubic-bezier(.2, .8, .2, 1);
   }
-  .modalBody {
-    padding: 16px !important;
-    max-height: 74vh !important;
-  }
+  .modalBody { padding: 16px !important; max-height: 74vh !important; overflow-y: auto !important; }
   @keyframes dcSheetUp {
     from { transform: translateY(36px); opacity: .7; }
     to { transform: translateY(0); opacity: 1; }
   }
 
-  /* Toast positioned cleanly above Bottom Nav */
   #toast {
     left: 14px !important;
     right: 14px !important;
@@ -462,15 +360,9 @@
     align-items: center;
     justify-content: center;
     font-size: 15px;
-    transition: background .15s, color .15s;
   }
-  .dc-bnav-btn.active {
-    color: var(--accent);
-  }
-  .dc-bnav-btn.active i {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
+  .dc-bnav-btn.active { color: var(--accent); }
+  .dc-bnav-btn.active i { background: var(--accent-soft); color: var(--accent); }
   .dc-bnav-badge {
     position: absolute;
     top: 1px;
@@ -487,9 +379,7 @@
     align-items: center;
     justify-content: center;
   }
-  .dc-bnav-badge.show {
-    display: inline-flex;
-  }
+  .dc-bnav-badge.show { display: inline-flex; }
 
   /* ---- 9. Native "More" Bottom Sheet Drawer ---- */
   #dcMoreSheetBackdrop {
@@ -499,9 +389,7 @@
     background: rgba(15, 23, 42, .45);
     display: none;
   }
-  #dcMoreSheetBackdrop.open {
-    display: block;
-  }
+  #dcMoreSheetBackdrop.open { display: block; }
   #dcMoreSheet {
     position: fixed;
     left: 0;
@@ -513,14 +401,13 @@
     padding: 12px 16px calc(22px + env(safe-area-inset-bottom, 0px));
     max-height: 82vh;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     box-shadow: 0 -16px 48px rgba(15, 23, 42, .22);
     transform: translateY(105%);
     transition: transform .24s cubic-bezier(.2, .8, .2, 1);
     display: block;
   }
-  #dcMoreSheet.open {
-    transform: translateY(0);
-  }
+  #dcMoreSheet.open { transform: translateY(0); }
   .dc-sheet-handle {
     width: 40px;
     height: 4px;
@@ -534,10 +421,7 @@
     align-items: center;
     margin-bottom: 14px;
   }
-  .dc-sheet-head strong {
-    font-size: 17px;
-    color: var(--text);
-  }
+  .dc-sheet-head strong { font-size: 17px; color: var(--text); }
   .dc-sheet-close {
     border: none;
     background: #f5f3ee;
