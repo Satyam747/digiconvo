@@ -3,7 +3,7 @@
   "appName": "DigiConvo POS",
   "webDir": "www",
   "server": {
-    "url": "https://www.digiconvo.in/restaurant/qrorder/test/",
+    "url": "https://www.digiconvo.in/restaurant/qrorder/test/dashboard.html",
     "cleartext": true,
     "allowNavigation": [
       "www.digiconvo.in",
