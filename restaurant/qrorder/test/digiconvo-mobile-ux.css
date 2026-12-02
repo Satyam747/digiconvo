@@ -523,5 +523,40 @@
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
+
   }
+    /* ---- 11. Fix ALL Inline Multi-Column Grids & Forms Across Every Tab ---- */
+  .page [style*="grid-template-columns"],
+  .modalBody [style*="grid-template-columns"] {
+    grid-template-columns: 1fr !important;
+  }
+  .page [style*="display:flex"],
+  .page [style*="display: flex"],
+  .modalBody [style*="display:flex"],
+  .modalBody [style*="display: flex"] {
+    flex-wrap: wrap !important;
+  }
+  .page [style*="min-width"],
+  .modalBody [style*="min-width"] {
+    min-width: 0 !important;
+  }
+  .page input:not([type="checkbox"]):not([type="radio"]),
+  .page select,
+  .page textarea,
+  .modalBody input:not([type="checkbox"]):not([type="radio"]),
+  .modalBody select,
+  .modalBody textarea {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  .page input[type="checkbox"],
+  .page input[type="radio"] {
+    width: auto !important;
+  }
+  .page button.primaryButton,
+  .page button.secondaryButton {
+    max-width: 100% !important;
+  }
+  
 }
