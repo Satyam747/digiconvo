@@ -65,3 +65,4 @@ jobs:
           path: mobile-app/android/app/build/outputs/apk/debug/DigiConvo-POS.apk
           retention-days: 30
           
+ 
