@@ -1,5 +1,5 @@
 /*=================================================================
-  DIGICONVO POS — PREMIUM ANDROID / MOBILE UX CONTROLLER (v3.0)
+  DIGICONVO POS — PREMIUM ANDROID / MOBILE UX CONTROLLER (v3.1)
   Only activates at viewport <= 768px — ZERO desktop impact.
 =================================================================*/
 (function () {
@@ -214,6 +214,35 @@
     });
   }
 
+  function enhanceMobileKds() {
+    if (!isMobile()) return;
+    const kds = document.getElementById('v8kds');
+    if (!kds || !kds.classList.contains('active')) return;
+    if (!kds.dataset.dcKdsInit) {
+      kds.dataset.dcKdsInit = '1';
+      kds.classList.add('dc-kds-compact');
+    }
+    const topBar = kds.querySelector('.kdsTopBar');
+    if (topBar && !kds.querySelector('.dc-kds-toggle-btn')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dc-kds-toggle-btn';
+      const syncLbl = () => {
+        const collapsed = kds.classList.contains('dc-kds-compact');
+        btn.innerHTML = collapsed
+          ? '<span><i class="fa-solid fa-sliders"></i> KDS Filters, Sound &amp; Search</span><span>Show ▾</span>'
+          : '<span><i class="fa-solid fa-sliders"></i> KDS Filters, Sound &amp; Search</span><span>Hide ▴</span>';
+      };
+      syncLbl();
+      btn.onclick = () => {
+        haptic();
+        kds.classList.toggle('dc-kds-compact');
+        syncLbl();
+      };
+      topBar.parentNode.insertBefore(btn, topBar.nextSibling);
+    }
+  }
+
   function syncOrderBadge() {
     const src = document.getElementById('navOrdersBadge');
     const dst = document.getElementById('dcOrdersBadge');
@@ -259,6 +288,7 @@
     if (navEl) navEl.style.display = '';
     renderBottomNav();
     wrapMobileTables();
+    enhanceMobileKds();
     syncPosJumpBar();
   }
 
@@ -309,4 +339,3 @@
 
   window.addEventListener('DOMContentLoaded', init);
 })();
-                                     
