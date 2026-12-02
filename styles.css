@@ -2,6 +2,12 @@
    DIGICONVO TECHNOLOGIES - LIGHTWEIGHT PREMIUM LIGHT THEME (styles.css)
    Brand Palette: Crisp White, Slate Ink, DigiConvo Blue (#0284c7), Gold (#d97706)
    ===================================================================== */
+.brand-logo {
+    width: 250px;
+    height: 100px;
+    object-fit: contain;
+    display: block;
+}
 :root {
   --bg: #ffffff;
   --bg-soft: #f8fafc;
