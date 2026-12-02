@@ -2,6 +2,10 @@ name: Build DigiConvo POS Android APK
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-apk.yml'
+      - 'mobile-app/**'
 
 jobs:
   build-android-apk:
