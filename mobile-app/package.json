@@ -1,0 +1,14 @@
+{
+  "name": "digiconvo-restaurant-pos-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DigiConvo Restaurant OS Android Shell with Native Thermal Printer Plugin",
+  "scripts": {
+    "setup:android": "npx cap add android && node scripts/patch-android.js && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  }
+}
