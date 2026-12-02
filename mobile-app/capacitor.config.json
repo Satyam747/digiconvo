@@ -1,0 +1,20 @@
+{
+  "appId": "in.digiconvo.restaurantpos",
+  "appName": "DigiConvo POS",
+  "webDir": "www",
+  "server": {
+    "url": "https://www.digiconvo.in/restaurant/qrorder/test/",
+    "cleartext": true,
+    "allowNavigation": [
+      "www.digiconvo.in",
+      "digiconvo.in",
+      "*.digiconvo.in",
+      "*.supabase.co"
+    ]
+  },
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}
