@@ -16,16 +16,22 @@
   * {
     -webkit-tap-highlight-color: transparent;
   }
-  html, body {
+    html {
     height: auto !important;
-    min-height: 100%;
-    overflow-x: hidden;
-    overflow-y: auto !important;
+    overflow: visible !important;
+  }
+  body {
+    height: auto !important;
+    min-height: 100vh;
+    overflow-x: clip !important;
+    overflow-y: visible !important;
     display: block !important;
-    overscroll-behavior-y: contain;
-    touch-action: manipulation;
     background: #f4f2ec;
   }
+  button {
+    touch-action: manipulation;
+  }
+  
   #app {
     display: flex !important;
     flex-direction: column !important;
