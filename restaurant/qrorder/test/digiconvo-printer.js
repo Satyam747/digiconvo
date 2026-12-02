@@ -1,7 +1,7 @@
-/* DigiConvo Restaurant OS — Universal Thermal Printer Module v1.0 */
+/* DigiConvo Restaurant OS — Universal Thermal Printer Module v1.1
+ * Automatically hooks printHtml() inside the DigiConvo Android APK (zero PC impact).
+ */
 (function () {
-  if (window.DigiConvoPrinter) return;
-
   const STORAGE_KEY = 'digiconvo_printer_cfg_v1';
   const DEFAULT_CFG = {
     mode: 'auto',
@@ -50,8 +50,9 @@
   }
 
   function padLine(left, right, width) {
-    const l = String(left || '');
-    const r = String(right || '');
+    const l = String(left || '').trim();
+    const r = String(right || '').trim();
+    if (!r) return l.slice(0, width);
     const space = Math.max(1, width - l.length - r.length);
     return l.slice(0, Math.max(1, width - r.length - 1)) + ' '.repeat(space) + r;
   }
@@ -74,94 +75,75 @@
     ];
   }
 
-  function buildBillEscPos(order, cfg) {
+  /* Convert existing printHtml() Bill/KOT HTML into crisp ESC/POS thermal bytes */
+  function htmlToEscPos(html, cfg) {
     const width = Number(cfg.paperWidth) === 80 ? 48 : 32;
-    const dash = '-'.repeat(width) + '\n';
-    const b = [];
-    const push = (...arr) => b.push(...arr);
-    const line = (t) => push(...bytesFromStr(t + '\n'));
+    const dash = '-'.repeat(width);
+    const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    const b = [0x1B, 0x40]; // ESC @ init
+    const line = (txt, center, bold) => {
+      b.push(0x1B, 0x61, center ? 0x01 : 0x00);
+      b.push(0x1B, 0x45, bold ? 0x01 : 0x00);
+      b.push(...bytesFromStr(txt + '\n'));
+      b.push(0x1B, 0x45, 0x00);
+    };
 
-    push(0x1B, 0x40);
-    push(0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11);
-    line(order.restaurantName || 'DIGICONVO POS');
-    push(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00);
-    if (order.address) line(order.address);
-    if (order.phone) line('Ph: ' + order.phone);
-    if (order.gstin) line('GSTIN: ' + order.gstin);
-    if (order.fssai) line('FSSAI: ' + order.fssai);
+    const upiMatch = String(html || '').match(/upi:\/\/pay\?[^"'\s<]+/i);
+    const body = doc.body;
 
-    push(0x1B, 0x61, 0x00);
-    line(dash.trim());
-    line(padLine('Bill: ' + (order.invoiceNo || order.id || '-'), order.date || new Date().toLocaleTimeString(), width));
-    if (order.table || order.orderType) {
-      line(padLine(order.orderType || 'Dine-In', order.table ? 'Table: ' + order.table : '', width));
-    }
-    line(dash.trim());
-    line(padLine('ITEM', 'QTY   AMT', width));
-    line(dash.trim());
-
-    (order.items || []).forEach((it) => {
-      const name = String(it.name || 'Item');
-      const qty = String(it.qty || 1);
-      const amt = Number(it.total ?? (it.price || 0) * (it.qty || 1)).toFixed(2);
-      const right = qty.padStart(3) + ' ' + amt.padStart(7);
-      if (name.length + right.length + 1 <= width) {
-        line(padLine(name, right, width));
-      } else {
-        line(name.slice(0, width));
-        line(padLine('', right, width));
+    function walk(node) {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        const t = node.textContent.replace(/\s+/g, ' ').trim();
+        if (t) line(t, false, false);
+        return;
       }
-    });
-
-    line(dash.trim());
-    if (order.subtotal != null) line(padLine('Subtotal', 'Rs.' + Number(order.subtotal).toFixed(2), width));
-    if (order.discount) line(padLine('Discount', '-Rs.' + Number(order.discount).toFixed(2), width));
-    if (order.tax) line(padLine(order.taxLabel || 'GST', 'Rs.' + Number(order.tax).toFixed(2), width));
-
-    push(0x1B, 0x45, 0x01, 0x1D, 0x21, 0x01);
-    line(padLine('GRAND TOTAL', 'Rs.' + Number(order.total || 0).toFixed(2), width));
-    push(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00);
-
-    if (order.paymentMode) line(padLine('Paid via', order.paymentMode, width));
-    line(dash.trim());
-
-    if (order.upiUri) {
-      push(...escPosQr(order.upiUri));
-      push(0x1B, 0x61, 0x01);
-      line('Scan UPI QR to Pay');
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName.toUpperCase();
+      if (tag === 'STYLE' || tag === 'SCRIPT' || tag === 'SVG') return;
+      if (tag === 'HR') { line(dash, false, false); return; }
+      if (tag === 'TR') {
+        const cells = Array.from(node.querySelectorAll('th,td')).map((c) => c.textContent.replace(/\s+/g, ' ').trim());
+        const isBold = !!node.querySelector('th,b,strong') || /total|grand/i.test(cells.join(' '));
+        if (cells.length >= 2) {
+          const left = cells.slice(0, -1).join(' ');
+          const right = cells[cells.length - 1];
+          line(padLine(left, right, width), false, isBold);
+        } else if (cells.length === 1 && cells[0]) {
+          line(cells[0], false, isBold);
+        }
+        return;
+      }
+      if (tag === 'H1' || tag === 'H2' || tag === 'H3') {
+        const t = node.textContent.replace(/\s+/g, ' ').trim();
+        if (t) line(t, true, true);
+        return;
+      }
+      if (tag === 'P' || tag === 'DIV' || tag === 'LI') {
+        const hasBlocks = Array.from(node.children).some((c) =>
+          ['DIV', 'P', 'TABLE', 'TR', 'HR', 'H1', 'H2', 'H3', 'UL', 'OL'].includes(c.tagName.toUpperCase())
+        );
+        if (!hasBlocks) {
+          const t = node.textContent.replace(/\s+/g, ' ').trim();
+          if (t) {
+            const cls = (node.className || '') + ' ' + (node.getAttribute('style') || '');
+            const isCenter = /center|hdr|head|foot/i.test(cls);
+            const isBold = /bold|tot|grand|title/i.test(cls) || !!node.querySelector('b,strong');
+            line(t, isCenter, isBold);
+          }
+          return;
+        }
+      }
+      Array.from(node.childNodes).forEach(walk);
     }
 
-    push(0x1B, 0x61, 0x01);
-    line(order.footer || 'Thank you! Visit again.');
-    push(0x0A, 0x0A, 0x0A, 0x0A);
-    if (cfg.autoCut) push(0x1D, 0x56, 0x42, 0x00);
-    return new Uint8Array(b);
-  }
-
-  function buildKotEscPos(order, cfg) {
-    const width = Number(cfg.paperWidth) === 80 ? 48 : 32;
-    const dash = '-'.repeat(width) + '\n';
-    const b = [];
-    const push = (...arr) => b.push(...arr);
-    const line = (t) => push(...bytesFromStr(t + '\n'));
-
-    push(0x1B, 0x40, 0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01, 0x1D, 0x21, 0x11);
-    line('KOT ' + (order.token || order.table || ''));
-    push(0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00);
-    line((order.orderType || 'DINE-IN') + ' · ' + (order.date || new Date().toLocaleTimeString()));
-    if (order.station) line('Station: ' + order.station);
-    push(0x1B, 0x61, 0x00);
-    line(dash.trim());
-
-    push(0x1B, 0x45, 0x01);
-    (order.items || []).forEach((it) => {
-      line(padLine(String(it.name || 'Item'), 'x ' + (it.qty || 1), width));
-      if (it.note) line('   * ' + it.note);
-    });
-    push(0x1B, 0x45, 0x00);
-    line(dash.trim());
-    push(0x0A, 0x0A, 0x0A, 0x0A);
-    if (cfg.autoCut) push(0x1D, 0x56, 0x42, 0x00);
+    if (body) walk(body);
+    if (upiMatch) {
+      b.push(...escPosQr(upiMatch[0]));
+      line('Scan UPI QR to Pay', true, false);
+    }
+    b.push(0x0A, 0x0A, 0x0A, 0x0A);
+    if (cfg.autoCut) b.push(0x1D, 0x56, 0x42, 0x00);
     return new Uint8Array(b);
   }
 
@@ -171,111 +153,53 @@
     return btoa(bin);
   }
 
-  async function sendWebUsb(bytes) {
-    if (!navigator.usb) throw new Error('WebUSB is not supported in this browser.');
-    if (!webUsbDevice) {
-      const existing = await navigator.usb.getDevices();
-      webUsbDevice = existing[0] || await navigator.usb.requestDevice({ filters: [{ classCode: 7 }] });
-    }
-    if (!webUsbDevice.opened) await webUsbDevice.open();
-    if (webUsbDevice.configuration === null) await webUsbDevice.selectConfiguration(1);
-    const intf = webUsbDevice.configuration.interfaces.find((i) =>
-      i.alternate.endpoints.some((e) => e.direction === 'out')
-    );
-    await webUsbDevice.claimInterface(intf.interfaceNumber);
-    const ep = intf.alternate.endpoints.find((e) => e.direction === 'out');
-    await webUsbDevice.transferOut(ep.endpointNumber, bytes);
-  }
-
-  async function sendWebBle(bytes) {
-    if (!navigator.bluetooth) throw new Error('Web Bluetooth is not supported in this browser.');
-    if (!webBleChar) {
-      const uuids = [
-        '000018f0-0000-1000-8000-00805f9b34fb',
-        '0000ff00-0000-1000-8000-00805f9b34fb',
-        '0000fee7-0000-1000-8000-00805f9b34fb',
-        '49535343-fe7d-4ae5-8fa9-9fafd205e455',
-        'e7810a71-73ae-499d-8c15-faa9aef0c3f2'
-      ];
-      const dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: uuids });
-      const server = await dev.gatt.connect();
-      for (const u of uuids) {
-        try {
-          const svc = await server.getPrimaryService(u);
-          const chars = await svc.getCharacteristics();
-          const w = chars.find((c) => c.properties.writeWithoutResponse || c.properties.write);
-          if (w) { webBleChar = w; break; }
-        } catch (_) {}
-      }
-      if (!webBleChar) throw new Error('No writable BLE printer characteristic found.');
-    }
-    const chunk = 80;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      const slice = bytes.slice(i, i + chunk);
-      if (webBleChar.properties.writeWithoutResponse) {
-        await webBleChar.writeValueWithoutResponse(slice);
-      } else {
-        await webBleChar.writeValue(slice);
-      }
-      await new Promise((r) => setTimeout(r, 20));
-    }
-  }
-
-  async function sendEscPos(bytes, isKot) {
+  async function sendNative(bytes, isKot) {
     const cfg = getConfig();
     const native = getNativePlugin();
     const b64 = toBase64(bytes);
 
     let mode = cfg.mode;
     if (mode === 'auto') {
-      if (native) {
-        if (isKot && cfg.kotLanIp) mode = 'native-lan';
-        else if (cfg.btAddress) mode = 'native-bt';
-        else if (cfg.billLanIp) mode = 'native-lan';
-        else mode = 'native-usb';
-      } else {
-        mode = 'browser';
-      }
+      if (isKot && cfg.kotLanIp) mode = 'native-lan';
+      else if (cfg.btAddress) mode = 'native-bt';
+      else if (cfg.billLanIp) mode = 'native-lan';
+      else mode = 'native-usb';
     }
 
-    if (mode === 'native-bt' && native) {
-      if (!cfg.btAddress) throw new Error('Select a paired Bluetooth printer in Printer Settings first.');
+    if (mode === 'native-bt') {
+      if (!cfg.btAddress) throw new Error('NO_PRINTER');
       return native.printBluetooth({ address: cfg.btAddress, dataBase64: b64 });
     }
-    if (mode === 'native-usb' && native) {
-      return native.printUsb({ dataBase64: b64 });
-    }
-    if (mode === 'native-lan' && native) {
+    if (mode === 'native-lan') {
       const host = (isKot && cfg.kotLanIp) ? cfg.kotLanIp : cfg.billLanIp;
-      if (!host) throw new Error('Enter the LAN Printer IP in Printer Settings.');
+      if (!host) throw new Error('NO_PRINTER');
       return native.printLan({ host, port: Number(cfg.lanPort || 9100), dataBase64: b64 });
     }
-    if (mode === 'webusb') return sendWebUsb(bytes);
-    if (mode === 'webble') return sendWebBle(bytes);
-
-    window.print();
-    return { ok: true, fallback: 'browser' };
-  }
-
-  async function printBill(order) {
-    const cfg = getConfig();
-    try {
-      return await sendEscPos(buildBillEscPos(order, cfg), false);
-    } catch (err) {
-      console.warn('[DigiConvoPrinter] Hardware print failed, falling back to browser print:', err);
-      alert('Printer notice: ' + (err.message || err) + '\nOpening standard browser print.');
-      window.print();
+    if (mode === 'native-usb') {
+      return native.printUsb({ dataBase64: b64 });
     }
+    throw new Error('NO_PRINTER');
   }
 
-  async function printKot(order) {
+  async function printReceiptHtml(html) {
     const cfg = getConfig();
+    const isKot = /<title>\s*KOT/i.test(html) || /\bKOT\s*#/i.test(html);
     try {
-      return await sendEscPos(buildKotEscPos(order, cfg), true);
+      const bytes = htmlToEscPos(html, cfg);
+      await sendNative(bytes, isKot);
+      if (typeof window.showToast === 'function') {
+        window.showToast((isKot ? 'KOT' : 'Bill') + ' sent to thermal printer', 'success');
+      }
     } catch (err) {
-      console.warn('[DigiConvoPrinter] KOT print failed, falling back to browser print:', err);
-      alert('KOT Printer notice: ' + (err.message || err) + '\nOpening standard browser print.');
-      window.print();
+      if (err && err.message === 'NO_PRINTER') {
+        if (typeof window.showToast === 'function') {
+          window.showToast('Connect your Bluetooth, USB, or LAN printer first', 'info');
+        }
+        openSettings();
+      } else {
+        alert('Printer error: ' + (err && err.message ? err.message : err));
+        openSettings();
+      }
     }
   }
 
@@ -290,24 +214,19 @@
     wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.65);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,sans-serif;';
     wrap.innerHTML = `
       <div style="background:#fff;color:#0f172a;width:100%;max-width:420px;border-radius:16px;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.35);">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
           <strong style="font-size:17px;">DigiConvo Printer Setup</strong>
           <button id="dc-p-close" style="border:0;background:#f1f5f9;border-radius:8px;padding:6px 10px;cursor:pointer;font-weight:700;">✕</button>
         </div>
         <div style="font-size:12px;color:#475569;margin-bottom:12px;">
-          Environment: <strong>${native ? 'DigiConvo Android App (Native BT/USB/LAN Ready)' : 'Web Browser (PC / Chrome)'}</strong>
+          Mode: <strong>${native ? 'DigiConvo Android App (Native BT / USB / LAN)' : 'Desktop Browser Print'}</strong>
         </div>
-        <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Print Mode</label>
+        <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Connection Type</label>
         <select id="dc-p-mode" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:10px;">
           <option value="auto" ${cfg.mode==='auto'?'selected':''}>Auto (Recommended)</option>
-          ${native ? `
-            <option value="native-bt" ${cfg.mode==='native-bt'?'selected':''}>Android Classic Bluetooth (Zero Watermark)</option>
-            <option value="native-usb" ${cfg.mode==='native-usb'?'selected':''}>Android USB OTG Printer</option>
-            <option value="native-lan" ${cfg.mode==='native-lan'?'selected':''}>Android LAN / Wi-Fi IP (Port 9100)</option>
-          ` : ''}
-          <option value="browser" ${cfg.mode==='browser'?'selected':''}>Browser Print (Windows --kiosk-printing)</option>
-          <option value="webusb" ${cfg.mode==='webusb'?'selected':''}>Chrome Direct USB (WebUSB OTG)</option>
-          <option value="webble" ${cfg.mode==='webble'?'selected':''}>Chrome Direct Bluetooth (BLE)</option>
+          <option value="native-bt" ${cfg.mode==='native-bt'?'selected':''}>Bluetooth Thermal Printer</option>
+          <option value="native-usb" ${cfg.mode==='native-usb'?'selected':''}>USB OTG Thermal Printer</option>
+          <option value="native-lan" ${cfg.mode==='native-lan'?'selected':''}>LAN / Wi-Fi IP Printer (Port 9100)</option>
         </select>
         <div style="display:flex;gap:10px;margin-bottom:10px;">
           <div style="flex:1;">
@@ -326,14 +245,14 @@
             <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Paired Bluetooth Printer</label>
             <div style="display:flex;gap:8px;">
               <select id="dc-p-bt" style="flex:1;padding:9px;border:1px solid #cbd5e1;border-radius:8px;">
-                <option value="${cfg.btAddress}">${cfg.btName ? cfg.btName + ' (' + cfg.btAddress + ')' : '-- Tap Scan Paired --'}</option>
+                <option value="${cfg.btAddress}">${cfg.btName ? cfg.btName : '-- Tap Scan Paired --'}</option>
               </select>
-              <button id="dc-p-scan" style="background:#0f172a;color:#fff;border:0;border-radius:8px;padding:0 12px;font-size:12px;cursor:pointer;">Scan</button>
+              <button id="dc-p-scan" type="button" style="background:#0f172a;color:#fff;border:0;border-radius:8px;padding:0 12px;font-size:12px;cursor:pointer;">Scan</button>
             </div>
           </div>
           <div style="display:flex;gap:8px;margin-bottom:12px;">
             <div style="flex:1;">
-              <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Bill LAN IP (optional)</label>
+              <label style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Bill LAN IP</label>
               <input id="dc-p-billip" value="${cfg.billLanIp}" placeholder="192.168.1.100" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;box-sizing:border-box;"/>
             </div>
             <div style="flex:1;">
@@ -343,8 +262,8 @@
           </div>
         ` : ''}
         <div style="display:flex;gap:8px;margin-top:12px;">
-          <button id="dc-p-save" style="flex:1;background:#0284c7;color:#fff;border:0;border-radius:10px;padding:11px;font-weight:600;cursor:pointer;">Save</button>
-          <button id="dc-p-test" style="flex:1;background:#0f172a;color:#fff;border:0;border-radius:10px;padding:11px;font-weight:600;cursor:pointer;">Test Print</button>
+          <button id="dc-p-save" type="button" style="flex:1;background:#9a6b2f;color:#fff;border:0;border-radius:10px;padding:11px;font-weight:700;cursor:pointer;">Save</button>
+          <button id="dc-p-test" type="button" style="flex:1;background:#0f172a;color:#fff;border:0;border-radius:10px;padding:11px;font-weight:700;cursor:pointer;">Test Print</button>
         </div>
       </div>
     `;
@@ -372,18 +291,11 @@
     document.getElementById('dc-p-save').onclick = () => { readForm(); wrap.remove(); };
     document.getElementById('dc-p-test').onclick = async () => {
       readForm();
-      await printBill({
-        restaurantName: 'DIGICONVO POS',
-        address: 'Indore, Madhya Pradesh',
-        invoiceNo: 'TEST-001',
-        orderType: 'Counter Test',
-        items: [{ name: 'Masala Chai', qty: 2, total: 60 }, { name: 'Poha Plate', qty: 1, total: 40 }],
-        subtotal: 100,
-        total: 100,
-        paymentMode: 'UPI',
-        upiUri: 'upi://pay?pa=digiconvo@upi&pn=DigiConvo&am=100&cu=INR',
-        footer: 'Printer Connected Successfully!'
-      });
+      await printReceiptHtml(
+        '<title>Bill TEST-001</title><h2>DIGICONVO POS</h2><p class="center">Indore, Madhya Pradesh</p><hr>' +
+        '<table><tr><td>Masala Chai x2</td><td>60.00</td></tr><tr><td>Poha Plate x1</td><td>40.00</td></tr>' +
+        '<tr><th>GRAND TOTAL</th><th>Rs.100.00</th></tr></table><hr><p class="center">Printer Connected!</p>'
+      );
     };
 
     const scanBtn = document.getElementById('dc-p-scan');
@@ -410,21 +322,45 @@
     }
   }
 
-  window.addEventListener('DOMContentLoaded', () => {
-    const cfg = getConfig();
+  /* Hook printHtml() & inject top-bar Printer icon ONLY inside the Android APK */
+  function attachAndroidHooks() {
     const native = getNativePlugin();
-    if (native && cfg.keepAwake && typeof native.keepScreenAwake === 'function') {
+    if (!native) return; // Desktop PC browsers stay 100% untouched
+
+    if (typeof native.keepScreenAwake === 'function' && getConfig().keepAwake) {
       native.keepScreenAwake({ enabled: true }).catch(() => {});
     }
+
+    if (typeof window.printHtml === 'function' && !window.printHtml.__dcWrapped) {
+      window.printHtml = function (html) {
+        printReceiptHtml(html);
+      };
+      window.printHtml.__dcWrapped = true;
+    }
+
+    const ownerArea = document.querySelector('.ownerArea');
+    if (ownerArea && !document.getElementById('dcTopPrinterBtn')) {
+      const btn = document.createElement('button');
+      btn.id = 'dcTopPrinterBtn';
+      btn.type = 'button';
+      btn.className = 'iconBtn';
+      btn.title = 'Printer Setup';
+      btn.innerHTML = '<i class="fa-solid fa-print"></i>';
+      btn.onclick = openSettings;
+      ownerArea.insertBefore(btn, ownerArea.firstChild);
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    attachAndroidHooks();
+    setTimeout(attachAndroidHooks, 1200);
   });
 
   window.DigiConvoPrinter = {
     getConfig,
     saveConfig,
-    printBill,
-    printKot,
     openSettings,
-    buildBillEscPos,
-    buildKotEscPos
+    printReceiptHtml
   };
 })();
+    
