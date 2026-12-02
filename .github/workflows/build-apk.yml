@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/build-apk.yml'
       - 'mobile-app/**'
+      - 'logo.png'
 
 jobs:
   build-android-apk:
@@ -37,6 +38,21 @@ jobs:
           node scripts/patch-android.js
           npx cap sync android
 
+      - name: Generate App Icon and Splash Screen from logo.png
+        working-directory: mobile-app
+        run: |
+          mkdir -p assets
+          if [ -f ../logo.png ]; then
+            cp ../logo.png assets/icon.png
+            cp ../logo.png assets/splash.png
+          elif [ -f assets/logo.png ]; then
+            cp assets/logo.png assets/icon.png
+            cp assets/logo.png assets/splash.png
+          fi
+          if [ -f assets/icon.png ]; then
+            npx -y @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff'
+          fi
+
       - name: Build Android APK
         working-directory: mobile-app/android
         run: |
@@ -49,3 +65,4 @@ jobs:
           name: DigiConvo-POS-APK
           path: mobile-app/android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+          
