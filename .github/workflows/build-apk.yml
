@@ -2,11 +2,6 @@ name: Build DigiConvo POS Android APK
 
 on:
   workflow_dispatch:
-    inputs:
-      live_url:
-        description: 'Live Web App URL loaded by the Android app'
-        required: false
-        default: 'https://www.digiconvo.in/restaurant/qrorder/test/'
 
 jobs:
   build-android-apk:
@@ -31,36 +26,20 @@ jobs:
         working-directory: mobile-app
         run: npm install
 
-      - name: Update live URL if overridden
-        working-directory: mobile-app
-        run: |
-          node -e "
-            const fs = require('fs');
-            const cfg = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
-            const url = process.env.LIVE_URL;
-            if (url && url.startsWith('http')) {
-              cfg.server = cfg.server || {};
-              cfg.server.url = url;
-              fs.writeFileSync('capacitor.config.json', JSON.stringify(cfg, null, 2));
-            }
-          "
-        env:
-          LIVE_URL: ${{ github.event.inputs.live_url }}
-
-      - name: Generate Android project & inject native DigiConvo printer plugin
+      - name: Generate Android project and patch plugin
         working-directory: mobile-app
         run: |
           npx cap add android
           node scripts/patch-android.js
           npx cap sync android
 
-      - name: Build installable Android APK
+      - name: Build Android APK
         working-directory: mobile-app/android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload DigiConvo-POS.apk artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: DigiConvo-POS-APK
