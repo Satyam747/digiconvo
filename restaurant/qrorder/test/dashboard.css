@@ -837,6 +837,31 @@ body.kdsFullscreen .kdsItemLine{font-size:15px}
   .kdsColBody{max-height:420px}
   .modal{padding:12px}
   .modalBody{padding:14px}
+    /* Native Android App Feel (Mobile Only) */
+  *{-webkit-tap-highlight-color:transparent}
+  html,body{overscroll-behavior-y:contain;touch-action:manipulation}
+  button,.navItem,.v8PosItemBtn,.tableCard,.statCard,.kdsItem,.posChanTab,.stagePillBtn{
+    user-select:none;-webkit-user-select:none;
+    transition:transform .12s cubic-bezier(.2,.8,.2,1),background .15s,border-color .15s;
+  }
+  button:active,.navItem:active,.v8PosItemBtn:active,.tableCard:active,.posChanTab:active{
+    transform:scale(.97);
+  }
+  input,select,textarea{font-size:16px!important}
+  .sidebar{
+    background:rgba(255,255,255,.94);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    box-shadow:0 4px 16px rgba(15,23,42,.06);
+  }
+  .navItem{border-radius:999px;padding:8px 14px}
+  .statCard,.panel,.kdsItem,.tableCard,.v8PosItemBtn,.v8PosCartBox{
+    border-radius:16px;
+    box-shadow:0 2px 10px rgba(15,23,42,.05);
+  }
+  .primaryButton,.secondaryButton,.dangerButton,.billBtn,.kotBtn,.payBtn{
+    min-height:44px;border-radius:12px;
+  }
+  
 }
 
 @media(max-width:640px){
