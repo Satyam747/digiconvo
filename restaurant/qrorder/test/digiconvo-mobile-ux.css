@@ -506,4 +506,85 @@
     background: #ffffff; color: var(--accent); box-shadow: 0 2px 6px rgba(15, 23, 42, .06);
   }
   .dc-sheet-item.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    /* ---- 13. Smart Chef-First Mobile KDS (Fixes collapsed tickets + compact controls) ---- */
+  #v8kds.page.active {
+    display: block !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    padding: 10px 12px 48px !important;
+  }
+  #v8kds .kdsTopBar,
+  #v8kds .kdsFilterBar {
+    padding: 10px 12px !important;
+    margin-bottom: 10px !important;
+    border-radius: 14px !important;
+  }
+  #v8kds.dc-kds-compact .kdsTopControls,
+  #v8kds.dc-kds-compact .kdsFilterBar {
+    display: none !important;
+  }
+  .dc-kds-toggle-btn {
+    width: 100%;
+    margin-bottom: 10px;
+    padding: 9px 12px;
+    border-radius: 11px;
+    border: 1px solid var(--border-strong);
+    background: #ffffff;
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+  #v8kds .kdsOverviewGrid {
+    margin-bottom: 10px !important;
+    gap: 8px !important;
+  }
+  #v8kds .kdsStatTile {
+    flex: 0 0 104px !important;
+    padding: 8px 10px !important;
+    border-radius: 12px !important;
+  }
+  #v8kds .kdsStatVal { font-size: 18px !important; }
+  #v8kds .kdsStatSub { display: none !important; }
+
+  /* Fix collapsed ticket columns & make ticket cards chef-ready */
+  #v8kds .kdsColumns3 {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+    height: auto !important;
+    min-height: auto !important;
+    flex: none !important;
+  }
+  #v8kds .kdsColPanel {
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    flex: none !important;
+  }
+  #v8kds .kdsColBody {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    flex: none !important;
+    height: auto !important;
+    min-height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 10px !important;
+  }
+  #v8kds .kdsTicketCard {
+    border-radius: 14px !important;
+    border-width: 2px !important;
+  }
+  #v8kds .kdsOrderNo { font-size: 18px !important; }
+  #v8kds .kdsItemLine { font-size: 15px !important; font-weight: 600; }
+  #v8kds .kdsPrimaryAct { min-height: 48px !important; font-size: 15px !important; border-radius: 11px !important; }
+  
 }
