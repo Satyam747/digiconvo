@@ -1,5 +1,5 @@
 /*=================================================================
-  DIGICONVO POS — PREMIUM ANDROID / MOBILE UX CONTROLLER (v2.0)
+  DIGICONVO POS — PREMIUM ANDROID / MOBILE UX CONTROLLER (v3.0)
   Only activates at viewport <= 768px — ZERO desktop impact.
 =================================================================*/
 (function () {
@@ -73,16 +73,18 @@
     if (el) {
       haptic();
       el.click();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const activePageEl = document.querySelector('.page.active');
+      if (activePageEl) activePageEl.scrollTop = 0;
     }
     closeMoreSheet();
-    setTimeout(syncActiveState, 60);
+    setTimeout(runMobilePolish, 80);
   }
 
   let navEl = null;
   let sheetEl = null;
   let backdropEl = null;
   let jumpBarEl = null;
+  let rafTimer = null;
 
   function openMoreSheet() {
     if (!sheetEl || !backdropEl) return;
@@ -103,7 +105,6 @@
     navEl.innerHTML = '';
 
     const visiblePrimary = PRIMARY_TABS.filter((t) => isNavVisible(t.page));
-    // If staff role hides most primary tabs, include Dashboard if visible
     if (visiblePrimary.length < 3 && isNavVisible('dashboard')) {
       visiblePrimary.unshift({ page: 'dashboard', label: 'Home', icon: 'fa-solid fa-chart-line' });
     }
@@ -123,7 +124,7 @@
     const moreBtn = document.createElement('button');
     moreBtn.type = 'button';
     moreBtn.className = 'dc-bnav-btn' + (isMoreActive ? ' active' : '');
-    moreBtn.innerHTML = '<i class="fa-solid fa-grid-2 fa-bars"></i><span>More</span>';
+    moreBtn.innerHTML = '<i class="fa-solid fa-bars"></i><span>More</span>';
     moreBtn.onclick = openMoreSheet;
     navEl.appendChild(moreBtn);
 
@@ -158,7 +159,6 @@
       html += '</div>';
     });
 
-    /* Quick Device Tools (Printer Setup + Switch Outlet) */
     html += `
       <div class="dc-sheet-group">Device Tools</div>
       <div class="dc-sheet-grid">
@@ -197,6 +197,23 @@
     }
   }
 
+  function wrapMobileTables() {
+    if (!isMobile()) return;
+    document.querySelectorAll('.page.active table').forEach((tbl) => {
+      if (tbl.parentElement && tbl.parentElement.classList.contains('dc-table-scroll')) return;
+      const wrap = document.createElement('div');
+      wrap.className = 'dc-table-scroll';
+      tbl.parentNode.insertBefore(wrap, tbl);
+      wrap.appendChild(tbl);
+      if (tbl.scrollWidth > wrap.clientWidth + 8) {
+        const hint = document.createElement('div');
+        hint.className = 'dc-swipe-hint';
+        hint.textContent = 'Swipe table sideways →';
+        wrap.parentNode.insertBefore(hint, wrap);
+      }
+    });
+  }
+
   function syncOrderBadge() {
     const src = document.getElementById('navOrdersBadge');
     const dst = document.getElementById('dcOrdersBadge');
@@ -226,9 +243,11 @@
     }
   }
 
-  function syncActiveState() {
+  function runMobilePolish() {
     if (!isMobile()) {
       document.body.classList.remove('dc-mobile-nav-ready');
+      if (navEl) navEl.style.display = 'none';
+      if (jumpBarEl) jumpBarEl.classList.remove('show');
       return;
     }
     const appVisible = document.getElementById('app') && !document.getElementById('app').hidden;
@@ -239,7 +258,13 @@
     document.body.classList.add('dc-mobile-nav-ready');
     if (navEl) navEl.style.display = '';
     renderBottomNav();
+    wrapMobileTables();
     syncPosJumpBar();
+  }
+
+  function schedulePolish() {
+    if (rafTimer) clearTimeout(rafTimer);
+    rafTimer = setTimeout(runMobilePolish, 120);
   }
 
   function init() {
@@ -268,25 +293,20 @@
     document.body.appendChild(sheetEl);
     document.body.appendChild(jumpBarEl);
 
-    // Observe app visibility, tab switches, order badge & POS cart updates
-    const obs = new MutationObserver(() => {
-      syncActiveState();
-      syncOrderBadge();
-      syncPosJumpBar();
-    });
+    const obs = new MutationObserver(schedulePolish);
     const appEl = document.getElementById('app');
     if (appEl) obs.observe(appEl, { attributes: true, subtree: true, childList: true, attributeFilter: ['hidden', 'class'] });
 
-    window.addEventListener('scroll', syncPosJumpBar, { passive: true });
-    window.addEventListener('resize', syncActiveState);
+    document.querySelectorAll('.page').forEach((p) => p.addEventListener('scroll', syncPosJumpBar, { passive: true }));
+    window.addEventListener('resize', schedulePolish);
 
-    // Haptic tap feedback on POS item buttons
     document.addEventListener('click', (e) => {
       if (isMobile() && e.target.closest('.v8PosItemBtn')) haptic();
     });
 
-    syncActiveState();
+    runMobilePolish();
   }
 
   window.addEventListener('DOMContentLoaded', init);
 })();
+                                     
