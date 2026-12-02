@@ -1,6 +1,50 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script>
+(function () {
+  const KEY = 'digiconvo_saved_restaurant';
+  const params = new URLSearchParams(location.search);
+  if (params.get('reset') === '1') localStorage.removeItem(KEY);
+
+  const fromUrl = (params.get('restaurant') || '').trim();
+  if (fromUrl) {
+    localStorage.setItem(KEY, fromUrl);
+    return;
+  }
+
+  const saved = (localStorage.getItem(KEY) || '').trim();
+  if (saved) {
+    location.replace('dashboard.html?restaurant=' + encodeURIComponent(saved));
+    return;
+  }
+
+  window.addEventListener('DOMContentLoaded', function () {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:999999;background:#f8fafc;display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,-apple-system,sans-serif;';
+    box.innerHTML =
+      '<div style="background:#fff;width:100%;max-width:380px;border-radius:18px;padding:26px;box-shadow:0 16px 40px rgba(15,23,42,.12);text-align:center;">' +
+        '<h2 style="margin:0 0 8px;color:#0f172a;font-size:22px;">DigiConvo POS</h2>' +
+        '<p style="margin:0 0 18px;color:#475569;font-size:14px;">Enter your Restaurant ID (or paste your DigiConvo dashboard link) once to connect this device.</p>' +
+        '<input id="dc-slug-in" type="text" placeholder="e.g. my-cafe" style="width:100%;box-sizing:border-box;padding:12px 14px;border:1.5px solid #cbd5e1;border-radius:10px;font-size:15px;margin-bottom:12px;" />' +
+        '<button id="dc-slug-go" style="width:100%;padding:13px;border:0;border-radius:10px;background:#0284c7;color:#fff;font-size:15px;font-weight:700;cursor:pointer;">Open Dashboard</button>' +
+      '</div>';
+    document.body.appendChild(box);
+
+    document.getElementById('dc-slug-go').onclick = function () {
+      let val = (document.getElementById('dc-slug-in').value || '').trim();
+      if (val.includes('restaurant=')) {
+        try { val = new URL(val).searchParams.get('restaurant') || val; } catch (_) { val = val.split('restaurant=')[1].split('&')[0]; }
+      }
+      val = val.trim();
+      if (!val) { alert('Please enter your Restaurant ID'); return; }
+      localStorage.setItem(KEY, val);
+      location.replace('dashboard.html?restaurant=' + encodeURIComponent(val));
+    };
+  });
+})();
+  </script>
+  
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; manifest-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src https://cdnjs.cloudflare.com; img-src 'self' https: data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com about:; form-action 'self'; base-uri 'none'; object-src 'none'">
