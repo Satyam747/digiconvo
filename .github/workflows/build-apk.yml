@@ -6,7 +6,8 @@ on:
     paths:
       - '.github/workflows/build-apk.yml'
       - 'mobile-app/**'
-      - 'logo.png'
+      - 'icon.png'
+      - 'splash.png'
 
 jobs:
   build-android-apk:
@@ -38,17 +39,14 @@ jobs:
           node scripts/patch-android.js
           npx cap sync android
 
-      - name: Generate App Icon and Splash Screen from logo.png
+      - name: Generate App Icon and Splash Screen
         working-directory: mobile-app
         run: |
           mkdir -p assets
-          if [ -f ../logo.png ]; then
-            cp ../logo.png assets/icon.png
-            cp ../logo.png assets/splash.png
-          elif [ -f assets/logo.png ]; then
-            cp assets/logo.png assets/icon.png
-            cp assets/logo.png assets/splash.png
-          fi
+          if [ -f ../icon.png ]; then cp ../icon.png assets/icon.png; fi
+          if [ -f ../splash.png ]; then cp ../splash.png assets/splash.png; fi
+          if [ ! -f assets/icon.png ] && [ -f ../logo.png ]; then cp ../logo.png assets/icon.png; fi
+          if [ ! -f assets/splash.png ] && [ -f ../logo.png ]; then cp ../logo.png assets/splash.png; fi
           if [ -f assets/icon.png ]; then
             npx -y @capacitor/assets generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff'
           fi
@@ -58,11 +56,12 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/DigiConvo-POS.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: DigiConvo-POS-APK
-          path: mobile-app/android/app/build/outputs/apk/debug/app-debug.apk
+          path: mobile-app/android/app/build/outputs/apk/debug/DigiConvo-POS.apk
           retention-days: 30
           
