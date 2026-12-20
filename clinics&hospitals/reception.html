@@ -1,0 +1,2800 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="ClinicOS Reception, Patient Directory, Pharmacy/Lab Queue & Clinic Admin Desk.">
+<title>ClinicOS — Reception, Patients, Pharmacy/Lab &amp; Clinic Admin</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f4c81'/%3E%3Cpath d='M28 14h8v14h14v8H36v14h-8V36H14v-8h14z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+</head>
+<body>
+
+<div id="missingSlugBox" class="login-wrap hidden">
+  <div class="login-card" style="text-align:center;"><h2>Missing Clinic Link</h2><p class="muted mt-6">Open with <code>reception.html?c=your-clinic-slug</code>.</p></div>
+</div>
+
+<div id="loginView" class="login-wrap hidden">
+  <div class="login-card">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+      <div class="brand-mark" id="recLoginMark"></div>
+      <div>
+        <h1 style="font-size:19px;">Clinic Staff Portal</h1>
+        <div class="muted">Reception • Clinic Admin • Pharmacy/Lab</div>
+      </div>
+    </div>
+    <form onsubmit="handleStaffLogin(event)">
+      <div class="mb-10"><label for="lgUser">User ID</label><input id="lgUser" required autocomplete="username" placeholder="e.g. admin or reception1"></div>
+      <div class="mb-10"><label for="lgPass">Password</label><input id="lgPass" type="password" required autocomplete="current-password" placeholder="Enter password"></div>
+      <div class="mb-12">
+        <label for="recCaptchaAns">Security Verification</label>
+        <div id="recTurnstileWrap" class="hidden">
+          <div id="recTurnstileBox"></div>
+          <button type="button" class="btn btn-soft btn-xs mt-6" onclick="refreshLoginCaptcha()">Reload Security Check</button>
+        </div>
+        <div id="recSvgBox" class="captcha-row">
+          <div id="recCaptchaSvg"></div>
+          <input id="recCaptchaAns" placeholder="Code" style="max-width:115px;text-transform:uppercase;">
+          <button type="button" id="recCapRefreshBtn" class="btn btn-soft btn-sm" onclick="refreshLoginCaptcha()" aria-label="Refresh security code">Refresh</button>
+        </div>
+      </div>
+      <button id="lgBtn" type="submit" class="btn btn-dark" style="width:100%;">Sign In</button>
+    </form>
+  </div>
+</div>
+
+<div id="expiredBox" class="login-wrap hidden">
+  <div class="login-card" style="text-align:center;">
+    <h2 id="expTitle">Clinic Subscription Inactive</h2>
+    <p id="expMsg" class="muted mt-8"></p>
+    <div class="mt-14"><button type="button" class="btn btn-red" onclick="logoutStaff()">Sign Out</button></div>
+  </div>
+</div>
+
+<div id="appView" class="hidden">
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-mark" id="recTopMark"></div>
+      <div>
+        <div class="brand-title" id="topClinicName">ClinicOS</div>
+        <div class="muted" id="topUserBadge" style="font-size:11.5px;"></div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <a id="topDoctorLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm hidden">Doctor Portal</a>
+      <a id="topPharmacyLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm hidden">Pharmacy Desk</a>
+      <a id="topLabLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm hidden">Lab Portal</a>
+      <a id="topTvLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-soft btn-sm">TV Display</a>
+      <button type="button" class="btn btn-amber btn-sm" onclick="openTicketModal()" aria-label="Raise support ticket">Need Help?</button>
+      <button type="button" class="btn btn-soft btn-sm" onclick="openOwnPwdModal()" aria-label="Change my password">My Password</button>
+      <button type="button" class="btn btn-red btn-sm" onclick="logoutStaff()" aria-label="Sign out">Logout</button>
+    </div>
+  </header>
+
+  <nav id="navTabsBar" class="nav-tabs" role="tablist" aria-label="Reception Portal Sections">
+    <button type="button" class="nav-tab active" role="tab" aria-selected="true" data-tab="queue" onclick="switchTab('queue')">Live Queue &amp; Desk</button>
+    <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="patients" onclick="switchTab('patients')">Patients Directory</button>
+    <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="followups" onclick="switchTab('followups')">Follow-Ups <span id="fuBadge" class="badge b-amber">0</span></button>
+    <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="history" onclick="switchTab('history')">History &amp; Shift EOD</button>
+    <button type="button" id="adminTabBtn" class="nav-tab hidden" role="tab" aria-selected="false" data-tab="admin" onclick="switchTab('admin')">Clinic Admin</button>
+    <button type="button" id="auditTabBtn" class="nav-tab hidden" role="tab" aria-selected="false" data-tab="audit" onclick="switchTab('audit')">Activity Log</button>
+  </nav>
+
+  <div class="wrap" style="padding-bottom:0;padding-top:10px;"><div id="subBanner" class="hidden"></div><div id="annBanner" class="hidden"></div></div>
+
+  <!-- PHARMACY / LAB WORKBENCH (AUTO-SHOWN FOR pharmacy_lab ROLE) -->
+  <div id="pharmacyView" class="wrap hidden">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>In-House Pharmacy &amp; Lab Dispense Queue</h2>
+          <div class="muted">Finalized OPD prescriptions with allergies &amp; live dispense/lab tracking</div>
+        </div>
+        <div class="flex-row">
+          <a id="pvPharmPortalBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-green btn-sm hidden">Open Hospital Pro Pharmacy</a>
+          <a id="pvLabPortalBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm hidden">Open Hospital Pro Lab</a>
+          <input id="pharmDayPicker" type="date" aria-label="Pharmacy queue date" style="width:auto;" onchange="onPharmDayChange()">
+          <input id="pharmSearch" placeholder="Search patient, UHID, medicine, test..." style="width:220px;" oninput="renderPharmacyView()">
+          <button type="button" class="btn btn-soft btn-sm" onclick="staffPoller && staffPoller.pollNow(true)">Refresh</button>
+        </div>
+      </div>
+      <div id="pharmPills" class="pills">
+        <button type="button" class="pill active" onclick="setPharmFilter('all',this)">All Finalized</button>
+        <button type="button" class="pill" onclick="setPharmFilter('pending_meds',this)">Pending Dispense</button>
+        <button type="button" class="pill" onclick="setPharmFilter('dispensed',this)">Dispensed</button>
+        <button type="button" class="pill" onclick="setPharmFilter('labs',this)">With Lab Tests</button>
+      </div>
+      <div id="pharmacyList" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <!-- TAB 1: LIVE QUEUE & REGISTRATION -->
+  <div id="tab-queue" class="wrap">
+    <div id="kpiRow" class="kpi-row"></div>
+
+    <div class="mobile-view-bar" role="tablist" aria-label="Mobile View Switcher">
+      <button type="button" id="mobBtnReg" class="btn btn-dark btn-sm" onclick="setMobileQueuePane('reg')">New Registration</button>
+      <button type="button" id="mobBtnQ" class="btn btn-soft btn-sm" onclick="setMobileQueuePane('queue')">Live Queue</button>
+    </div>
+
+    <div class="main-grid">
+      <section id="regPanel" class="card">
+        <div class="card-header">
+          <h2>Register Patient (Walk-In / Advance)</h2>
+          <button type="button" class="btn btn-soft btn-xs" onclick="clearSelectedPatient()">Clear Form</button>
+        </div>
+        <div class="mb-8">
+          <label for="ptSearchInput">Quick Returning Patient Lookup (Phone / UHID / Name)</label>
+          <div style="display:flex;gap:6px;">
+            <input id="ptSearchInput" placeholder="Enter 10-digit phone, UHID, or name..." oninput="debouncedLookup()">
+            <button type="button" class="btn btn-soft btn-sm" onclick="clearSelectedPatient()">New</button>
+          </div>
+          <div id="ptLookupResults" class="lookup-box hidden"></div>
+          <div id="selectedUhidPill" class="hidden mt-6" style="font-size:12px;color:var(--primary-dark);font-weight:700;"></div>
+        </div>
+
+        <form id="walkinForm" onsubmit="submitWalkin(event)">
+          <input type="hidden" id="wPatientId">
+          <input type="hidden" id="wFollowupOfVisitId">
+          <div class="grid2">
+            <div><label for="wName">Patient Name *</label><input id="wName" required minlength="2" placeholder="Full Name"></div>
+            <div><label for="wPhone">Mobile Number *</label><input id="wPhone" type="tel" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" required placeholder="98XXXXXXXX" oninput="onWalkinPhoneInput(this)"></div>
+            <div class="grid2" style="gap:6px;">
+              <div>
+                <label for="wAge">Age *</label>
+                <div style="display:flex;gap:4px;">
+                  <input id="wAge" required placeholder="32" style="flex:1;min-width:52px;">
+                  <select id="wAgeUnit" aria-label="Age unit" style="width:68px;"><option value="Yrs">Yrs</option><option value="Mos">Mos</option><option value="Days">Days</option></select>
+                </div>
+              </div>
+              <div><label for="wGender">Gender</label><select id="wGender"><option value="M">M</option><option value="F">F</option><option value="O">O</option></select></div>
+            </div>
+            <div><label for="wPurpose">Visit Purpose</label><select id="wPurpose"></select></div>
+          </div>
+          <div id="dupPhoneBox" class="section-panel hidden" style="background:var(--amber-bg);border-color:#fde68a;color:var(--amber-ink);font-size:11.5px;margin-top:6px;"></div>
+
+          <div class="grid2 mt-8">
+            <div id="wDeptWrap" class="hidden"><label for="wDept">Department</label><select id="wDept" onchange="onWalkinDeptChange()"></select></div>
+            <div><label for="wDoctor">Doctor *</label><select id="wDoctor" onchange="onWalkinDoctorChange()"></select></div>
+            <div>
+              <label for="wDate">Visit Date</label>
+              <div style="display:flex;gap:4px;">
+                <input id="wDate" type="date" onchange="updateWalkinDocNotice()" style="flex:1;">
+                <button type="button" class="btn btn-soft btn-xs" onclick="setWalkinQuickDate(0)">Today</button>
+                <button type="button" class="btn btn-soft btn-xs" onclick="setWalkinQuickDate(1)">+1d</button>
+              </div>
+            </div>
+            <div><label for="wShift">Shift</label><select id="wShift" onchange="updateWalkinDocNotice()"><option value="morning">Morning</option><option value="evening">Evening</option></select></div>
+          </div>
+          <div id="wDocNotice" class="hidden mt-6" style="font-size:11.5px;font-weight:700;color:var(--amber-ink);"></div>
+
+          <details class="collapse-panel mt-8">
+            <summary>Optional Demographics, Allergies &amp; Referral</summary>
+            <div class="collapse-body">
+              <div class="grid2">
+                <div><label for="wFather">Father's / Guardian's Name</label><input id="wFather" placeholder="S/o / D/o / W/o"></div>
+                <div><label for="wAddress">Address</label><input id="wAddress" placeholder="Area / City"></div>
+                <div><label for="wRefSrc">Referral Source</label><select id="wRefSrc"></select></div>
+                <div><label for="wAllergies" style="color:var(--red);">Drug Allergies</label><input id="wAllergies" placeholder="e.g. Penicillin or NKDA"></div>
+              </div>
+              <div id="wAllergyChips" class="chip-row"></div>
+            </div>
+          </details>
+
+          <details id="wIntakePanel" class="collapse-panel mt-8">
+            <summary id="intakeTitle">Pre-Exam Vitals, Remarks &amp; Procedures</summary>
+            <div class="collapse-body">
+              <div id="wIntakeGrid" class="grid2"></div>
+              <div class="mt-6"><label for="wRemarks">Reception Clinical Remarks</label><input id="wRemarks" placeholder="Custom remarks (vision, referral, etc.)"></div>
+            </div>
+          </details>
+
+          <!-- MULTI-ITEM PROCEDURE & SPLIT BILLING -->
+          <div class="section-panel section-panel-info mt-8">
+            <div class="flex-between mb-6">
+              <span style="font-size:11.5px;font-weight:700;color:var(--primary-dark);">Billing &amp; Procedures</span>
+              <div style="display:flex;gap:4px;">
+                <select id="wServicePick" aria-label="Pick procedure" style="width:auto;padding:4px 6px;font-size:11.5px;"></select>
+                <button type="button" class="btn btn-soft btn-xs" onclick="addProcedureToBill()">+ Add</button>
+              </div>
+            </div>
+            <div id="wProcChips" class="mb-6" style="font-size:11.5px;"></div>
+            <div class="grid3">
+              <div><label for="wFee">Total Fee (₹)</label><input id="wFee" type="number" min="0" value="300" oninput="onManualFeeEdit()"></div>
+              <div><label for="wDisc">Discount (₹)</label><input id="wDisc" type="number" min="0" value="0" oninput="updateBillingPreview()"></div>
+              <div><label for="wPayMode">Mode</label><select id="wPayMode" onchange="togglePayModeUI()"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Card">Card</option><option value="Split">Split (Cash+UPI)</option></select></div>
+            </div>
+            <div id="wDiscReasonWrap" class="mt-6 hidden">
+              <label for="wDiscReason">Discount Reason</label>
+              <select id="wDiscReason"></select>
+            </div>
+            <div id="wSplitWrap" class="grid2 mt-6 hidden">
+              <div><label for="wSplitCash">Cash Paid (₹)</label><input id="wSplitCash" type="number" min="0" value="0" oninput="updateBillingPreview()"></div>
+              <div><label for="wSplitUpi">UPI Paid (₹)</label><input id="wSplitUpi" type="number" min="0" value="0" oninput="updateBillingPreview()"></div>
+            </div>
+            <div class="grid2 mt-6">
+              <div><label for="wPayStatus">Payment Status</label><select id="wPayStatus" onchange="togglePartialInput()"><option value="Paid">Paid Full</option><option value="Partial">Partial (Balance Due)</option><option value="Pending">Pending</option><option value="Free">Free / Follow-Up</option></select></div>
+              <div id="wPaidNowWrap" class="hidden"><label for="wPaidNow">Paid Now (₹)</label><input id="wPaidNow" type="number" min="0" value="0" oninput="updateBillingPreview()"></div>
+              <div id="wPayRefWrap"><label for="wPayRef">UPI / Card Ref (Opt)</label><input id="wPayRef" placeholder="Txn ref..."></div>
+            </div>
+            <div id="wBillPreview" class="mt-6" style="font-size:11.5px;color:var(--primary-dark);font-weight:700;font-variant-numeric:tabular-nums;"></div>
+          </div>
+
+          <div class="mt-8" style="display:flex;flex-direction:column;gap:4px;font-size:12px;">
+            <label class="checkbox-row mb-0"><input id="wPriority" type="checkbox" onchange="document.getElementById('wPrioReasonWrap').classList.toggle('hidden',!this.checked)"> Urgent / Priority Token</label>
+            <div id="wPrioReasonWrap" class="hidden mt-4"><select id="wPrioReason" aria-label="Priority reason"><option value="">-- Reason --</option><option value="Emergency">Emergency / Acute Distress</option><option value="Senior Citizen">Senior Citizen (70+)</option><option value="Pregnant / Infant">Pregnant / Infant</option><option value="Wheelchair / Differently Abled">Wheelchair / Assistance</option></select></div>
+            <label class="checkbox-row mb-0"><input id="wConsent" type="checkbox" checked> Patient privacy consent recorded (DPDP Act)</label>
+            <label class="checkbox-row mb-0"><input id="wAutoPrint" type="checkbox" onchange="saveAutoPrintPref(this.checked)"> Auto-print 80mm Combined Token + Receipt</label>
+          </div>
+
+          <button id="wSubmitBtn" type="submit" class="btn btn-dark mt-10" style="width:100%;">Generate Token &amp; Save</button>
+        </form>
+      </section>
+
+      <section id="queuePanel" class="card">
+        <div class="flex-between mb-8" style="align-items:flex-start;">
+          <div class="flex-row">
+            <input id="qDayPicker" type="date" aria-label="Queue date" style="width:auto;" onchange="onQueueDayChange()">
+            <select id="qDeptFilter" class="hidden" aria-label="Filter queue by department" style="width:auto;" onchange="renderQueueList()"></select>
+            <select id="qDocFilter" aria-label="Filter queue by doctor" style="width:auto;" onchange="renderQueueList()"></select>
+            <select id="qShiftFilter" aria-label="Filter queue by shift" style="width:auto;" onchange="renderQueueList()">
+              <option value="">All Shifts</option>
+              <option value="morning">Morning</option>
+              <option value="evening">Evening</option>
+            </select>
+          </div>
+          <div class="flex-row">
+            <button type="button" id="delayShiftBtn" class="btn btn-soft btn-sm" onclick="setShiftDelay()" aria-label="Set doctor shift delay">Delay</button>
+            <button type="button" id="pauseShiftBtn" class="btn btn-soft btn-sm" onclick="toggleShiftPause()" aria-label="Pause or resume doctor shift">Pause</button>
+            <button type="button" id="qRefreshBtn" class="btn btn-soft btn-sm" onclick="staffPoller && staffPoller.pollNow(true)" aria-label="Refresh queue">Refresh</button>
+          </div>
+        </div>
+        <div id="queueShiftBanner" class="ann-banner ann-warn hidden mb-8"></div>
+        <div id="queueStatusPills" class="pills mb-8" role="tablist" aria-label="Quick queue filters"></div>
+        <div class="mb-8">
+          <input id="qSearchInput" aria-label="Search queue by patient name, phone, token, or UHID" placeholder="Quick filter: name, 10-digit mobile, token #, or UHID..." oninput="renderQueueList()">
+        </div>
+        <div id="onlineReqAlert" class="ann-banner ann-warn hidden flex-between mb-8"></div>
+        <div id="queueList" aria-live="polite"><div class="muted" style="text-align:center;padding:28px;">Loading today's queue...</div></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- TAB 2: PATIENTS DIRECTORY -->
+  <div id="tab-patients" class="wrap hidden">
+    <div class="card">
+      <div class="card-header">
+        <h2>Permanent Patients Master Directory (UHID)</h2>
+        <div class="flex-row">
+          <button type="button" class="btn btn-soft btn-sm" onclick="openPatientsImport()">Import Patients (CSV/Excel)</button>
+          <input id="ptDirSearch" aria-label="Search patients directory" placeholder="Search name, mobile (+91 ok), UHID, or chronic..." style="width:260px;" onkeydown="if(event.key==='Enter')loadPatientsDirectory()">
+          <button type="button" class="btn btn-dark btn-sm" onclick="loadPatientsDirectory()">Search</button>
+        </div>
+      </div>
+      <div id="ptFilterPills" class="pills">
+        <button type="button" class="pill active" onclick="setPtDirFilter('all',this)">All Patients</button>
+        <button type="button" class="pill" onclick="setPtDirFilter('followup_due',this)">Follow-Up Due</button>
+        <button type="button" class="pill" onclick="setPtDirFilter('chronic',this)">Chronic Conditions</button>
+        <button type="button" class="pill" onclick="setPtDirFilter('allergy',this)">With Drug Allergies</button>
+        <button type="button" class="pill" onclick="setPtDirFilter('visited_30d',this)">Visited Last 30d</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead><tr><th>UHID</th><th>Patient &amp; Father</th><th>Phone &amp; Age/Sex</th><th>Allergies &amp; Chronic</th><th>Last Visit</th><th>Action</th></tr></thead>
+          <tbody id="ptDirTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: FOLLOW-UPS -->
+  <div id="tab-followups" class="wrap hidden">
+    <div class="card">
+      <div class="card-header">
+        <h2>Upcoming &amp; Overdue Follow-Ups</h2>
+        <div class="flex-row">
+          <select id="fuDocFilter" aria-label="Filter follow-ups by doctor" style="width:auto;" onchange="loadFollowups()"><option value="">All Doctors</option></select>
+          <input id="fuFrom" type="date" aria-label="Follow-ups from date" style="width:auto;">
+          <input id="fuTo" type="date" aria-label="Follow-ups to date" style="width:auto;">
+          <button type="button" class="btn btn-dark btn-sm" onclick="loadFollowups()">Load</button>
+        </div>
+      </div>
+      <div id="fuBucketPills" class="pills">
+        <button type="button" class="pill active" onclick="setFuBucket('all',this)">All Due</button>
+        <button type="button" class="pill" onclick="setFuBucket('overdue',this)">Overdue</button>
+        <button type="button" class="pill" onclick="setFuBucket('today',this)">Due Today</button>
+        <button type="button" class="pill" onclick="setFuBucket('next7',this)">Next 7 Days</button>
+      </div>
+      <div style="overflow-x:auto;"><table><thead><tr><th>Due Date &amp; Status</th><th>Patient &amp; UHID</th><th>Phone</th><th>Doctor</th><th>Last Diagnosis</th><th>Action</th></tr></thead><tbody id="fuTbody"></tbody></table></div>
+    </div>
+  </div>
+
+  <!-- TAB 4: HISTORY & SHIFT EOD CASH -->
+  <div id="tab-history" class="wrap hidden">
+    <div class="card">
+      <div class="card-header">
+        <h2>Permanent Visit History &amp; Shift Cash Handover</h2>
+        <div class="flex-row">
+          <button type="button" class="btn btn-soft btn-xs" onclick="setHistoryPreset('today')">Today</button>
+          <button type="button" class="btn btn-soft btn-xs" onclick="setHistoryPreset('yesterday')">Yesterday</button>
+          <button type="button" class="btn btn-soft btn-xs" onclick="setHistoryPreset('7d')">Last 7d</button>
+          <button type="button" class="btn btn-soft btn-xs" onclick="setHistoryPreset('month')">This Month</button>
+          <button type="button" class="btn btn-green btn-sm" onclick="printCurrentEod()">Print Shift EOD</button>
+          <button type="button" id="csvExportBtn" class="btn btn-soft btn-sm" onclick="exportCurrentCsv()">Export Full CSV</button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px;">
+        <div><label for="hFrom">From</label><input id="hFrom" type="date"></div>
+        <div><label for="hTo">To</label><input id="hTo" type="date"></div>
+        <div><label for="hSearch">Search</label><input id="hSearch" placeholder="Name / Phone / UHID / Receipt"></div>
+        <div id="hDeptWrap" class="hidden"><label for="hDept">Dept</label><select id="hDept"><option value="">All Depts</option></select></div>
+        <div><label for="hDoc">Doctor</label><select id="hDoc"><option value="">All Doctors</option></select></div>
+        <div><label for="hPayStatus">Pay Status</label><select id="hPayStatus"><option value="">All</option><option value="Paid">Paid</option><option value="Partial">Partial</option><option value="Pending">Pending</option><option value="Free">Free</option><option value="Refunded">Refunded</option></select></div>
+        <div style="display:flex;align-items:flex-end;"><button type="button" class="btn btn-dark" style="width:100%;" onclick="state.histOffset=0;loadHistory();">Search</button></div>
+      </div>
+      <div id="eodKpiRow" class="kpi-row"></div>
+      <div id="eodStaffBreakdown" class="section-panel mb-10"></div>
+      <div style="overflow-x:auto;"><table><thead><tr><th>Date / Token</th><th>Patient / UHID</th><th>Doctor / Staff</th><th>Status</th><th>Paid / Bal</th><th>Actions</th></tr></thead><tbody id="histTbody"></tbody></table></div>
+      <div class="flex-between mt-10">
+        <div id="histPageInfo" class="muted"></div>
+        <div class="flex-row"><button type="button" id="hPrevBtn" class="btn btn-soft btn-sm" onclick="changeHistPage(-1)">Prev</button><button type="button" id="hNextBtn" class="btn btn-soft btn-sm" onclick="changeHistPage(1)">Next</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 5: CLINIC ADMIN CONSOLE -->
+  <div id="tab-admin" class="wrap hidden">
+    <div class="pills mb-10" id="adminSubTabs">
+      <button type="button" class="pill active" onclick="switchAdminSubTab('staff',this)">Staff &amp; Subscription</button>
+      <button type="button" class="pill" onclick="switchAdminSubTab('clinic',this)">Clinic Settings &amp; Rules</button>
+      <button type="button" class="pill" onclick="switchAdminSubTab('masters',this)">Depts, Doctors &amp; Services</button>
+      <button type="button" class="pill" onclick="switchAdminSubTab('formulary',this)">Medicine Formulary</button>
+    </div>
+
+    <div id="adminSub-staff">
+      <div class="card" id="subBillingCard" style="border-left:4px solid var(--primary);">
+        <div class="flex-between mb-10">
+          <div>
+            <h3 class="mb-0">Subscription, Plan Limits &amp; Billing History</h3>
+            <div id="subSummaryText" class="muted mt-6">Loading subscription details...</div>
+          </div>
+          <div class="flex-row">
+            <button type="button" class="btn btn-green btn-sm" onclick="renewViaWhatsApp()">Renew / Upgrade Plan</button>
+            <button type="button" class="btn btn-red btn-sm" onclick="forceLogoutAllStaff()">Force Logout All Staff</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>Invoice No</th><th>Date</th><th>Plan</th><th>Mode</th><th>Validity</th><th>Amount</th><th>Receipt</th></tr></thead>
+            <tbody id="subPayTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card mt-14">
+        <h3>Staff Accounts (RBAC &amp; Lockout Management)</h3>
+        <form onsubmit="createStaffUser(event)" class="section-panel mb-10">
+          <div class="grid3">
+            <div><label for="uName">User ID *</label><input id="uName" required minlength="3" placeholder="e.g. dr.mehta"></div>
+            <div><label for="uFull">Full Name *</label><input id="uFull" required placeholder="Dr. Mehta"></div>
+            <div><label for="uRole">Role</label><select id="uRole" onchange="toggleUserDocLink()"><option value="reception">Reception</option><option value="doctor">Doctor</option><option value="pharmacist">Pharmacist (Hospital Pro)</option><option value="lab_tech">Lab Technician (Hospital Pro)</option><option value="pharmacy_lab">Pharmacy / Lab Combined (Pro)</option><option value="clinic_admin">Clinic Admin</option></select></div>
+            <div id="uDocWrap" class="hidden"><label for="uDocId">Link Doctor</label><select id="uDocId"></select></div>
+            <div><label for="uPhone">Mobile</label><input id="uPhone" placeholder="98XXXXXXXX"></div>
+            <div><label for="uPwd">Password (min 8) *</label><input id="uPwd" type="password" required minlength="8"></div>
+          </div>
+          <button type="submit" class="btn btn-dark btn-sm mt-8">+ Create Staff Account</button>
+        </form>
+        <div id="usersList"></div>
+      </div>
+    </div>
+
+    <div id="adminSub-clinic" class="hidden">
+      <div class="card">
+        <div class="flex-between mb-10">
+          <h3 class="mb-0">Clinic Setup, Weekly Schedule, Follow-Up Rules &amp; QR Poster</h3>
+          <button type="button" id="qrPosterBtn" class="btn btn-green btn-sm" onclick="printQrPosterNow()">Print A4 QR Poster</button>
+        </div>
+        <form onsubmit="saveClinicSetup(event)">
+          <div class="grid3">
+            <div><label for="sName">Facility Name</label><input id="sName" required></div>
+            <div><label for="sTagline">Tagline</label><input id="sTagline"></div>
+            <div><label for="sPhone">Phone</label><input id="sPhone"></div>
+            <div><label for="sGst">GSTIN</label><input id="sGst"></div>
+            <div><label for="sCity">City</label><input id="sCity"></div>
+            <div><label for="sState">State / UT</label><select id="sState"></select></div>
+          </div>
+          <div class="mt-8"><label for="sAddress">Address</label><input id="sAddress"></div>
+          <div class="grid4 mt-8">
+            <div><label for="sFee">Default Fee (₹)</label><input id="sFee" type="number" min="0"></div>
+            <div><label for="sFuDays">Free Follow-Up Days</label><input id="sFuDays" type="number" min="0" placeholder="e.g. 7"></div>
+            <div><label for="sAvgMins">Avg Consult Mins</label><input id="sAvgMins" type="number" min="2" max="60" value="8"></div>
+            <div><label for="sTheme">Theme</label><select id="sTheme"><option value="ocean">Cobalt Ocean</option><option value="emerald">Emerald</option><option value="indigo">Indigo</option><option value="rose">Rose</option><option value="slate">Slate</option></select></div>
+          </div>
+          <div class="grid4 mt-8">
+            <div><label for="sRxMode">Rx Header</label><select id="sRxMode"><option value="full">Full Digital</option><option value="preprinted">Pre-Printed Pad</option></select></div>
+            <div><label for="sRxMm">Letterhead Margin (mm)</label><input id="sRxMm" type="number" min="15" max="80" value="42"></div>
+            <div><label for="sShiftCutoff">Evening Shift Hour (24h)</label><input id="sShiftCutoff" type="number" min="11" max="20" value="15"></div>
+            <div><label for="sFuMaxFree">Max Free Visits / Window</label><input id="sFuMaxFree" type="number" min="1" max="5" value="1"></div>
+          </div>
+          <div class="grid2 mt-8">
+            <div><label for="sTimings">Timings</label><input id="sTimings"></div>
+            <div><label for="sRxFooter">Custom Rx Footer Note</label><input id="sRxFooter" placeholder="e.g. Valid for 7 days"></div>
+          </div>
+          <div class="section-panel mt-10">
+            <div class="section-label">Weekly Off Days (Blocked on Public Online Booking)</div>
+            <div id="sClosedWeekdays" class="flex-row mt-4"></div>
+          </div>
+          <div class="mt-8" style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;">
+            <label class="checkbox-row mb-0"><input id="sOnline" type="checkbox"> Allow Online Check-In</label>
+            <label class="checkbox-row mb-0"><input id="sTvHide" type="checkbox"> Hide Patient Names on TV (Privacy Mode)</label>
+            <label class="checkbox-row mb-0"><input id="sFuExclProc" type="checkbox"> Charge full consult if procedure is added on follow-up</label>
+          </div>
+          <button type="submit" class="btn btn-dark mt-10">Save Settings</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="adminSub-masters" class="hidden">
+      <div class="grid3" style="gap:14px;align-items:start;">
+        <div class="card">
+          <div class="flex-between mb-8"><h3 class="mb-0">Departments</h3><button type="button" id="dpCancelBtn" class="btn btn-soft btn-xs hidden" onclick="resetDeptForm()">Cancel Edit</button></div>
+          <form id="deptForm" onsubmit="saveDepartment(event)" class="section-panel mb-10">
+            <input type="hidden" id="dpId">
+            <div class="grid2">
+              <div><label for="dpName">Name *</label><input id="dpName" required placeholder="Ophthalmology"></div>
+              <div><label for="dpCode">Prefix *</label><input id="dpCode" required maxlength="5" placeholder="EYE"></div>
+              <div><label for="dpPreset">Preset</label><select id="dpPreset"><option value="general">General</option><option value="eye">Eye</option><option value="dental">Dental</option><option value="pediatrics">Pediatrics</option><option value="gynecology">Gynecology</option><option value="orthopedics">Orthopedics</option><option value="dermatology">Dermatology</option><option value="cardiology">Cardiology</option><option value="ent">ENT</option><option value="custom">Custom</option></select></div>
+              <div><label for="dpFee">Fee (₹)</label><input id="dpFee" type="number" min="0" value="300"></div>
+              <div><label for="dpRoom">Default Room</label><input id="dpRoom" placeholder="OPD Wing A"></div>
+              <div><label for="dpActive">Status</label><select id="dpActive"><option value="true">Active</option><option value="false">Archived</option></select></div>
+            </div>
+            <button type="submit" class="btn btn-dark btn-sm mt-8">Save Dept</button>
+          </form>
+          <div id="deptsList"></div>
+        </div>
+
+        <div class="card">
+          <div class="flex-between mb-8"><h3 class="mb-0">Doctors &amp; Cabins</h3><button type="button" id="dcCancelBtn" class="btn btn-soft btn-xs hidden" onclick="resetDocForm()">Cancel Edit</button></div>
+          <form id="docForm" onsubmit="saveDoctor(event)" class="section-panel mb-10">
+            <input type="hidden" id="dcId">
+            <div class="grid2">
+              <div><label for="dcName">Name *</label><input id="dcName" required placeholder="Dr. Verma"></div>
+              <div><label for="dcDept">Dept</label><select id="dcDept"></select></div>
+              <div><label for="dcSpec">Specialty</label><select id="dcSpec"></select></div>
+              <div><label for="dcDegree">Degree</label><input id="dcDegree" placeholder="MBBS, MD"></div>
+              <div><label for="dcReg">Reg. No.</label><input id="dcReg" placeholder="MP-9988"></div>
+              <div><label for="dcRoom">Room No.</label><input id="dcRoom" placeholder="Cabin 1"></div>
+              <div><label for="dcFee">Fee (₹)</label><input id="dcFee" type="number" min="0" placeholder="300"></div>
+              <div><label for="dcAvgMins">Avg Mins</label><input id="dcAvgMins" type="number" min="2" max="60" placeholder="Clinic def"></div>
+              <div><label for="dcMaxTok">Max Tokens/Shift</label><input id="dcMaxTok" type="number" min="0" value="0"></div>
+              <div><label for="dcActive">Status</label><select id="dcActive"><option value="true">Active</option><option value="false">Inactive</option></select></div>
+            </div>
+            <div class="mt-6"><label for="dcLeaveDates">Scheduled Leave Dates (YYYY-MM-DD, comma-sep)</label><input id="dcLeaveDates" placeholder="e.g. 2026-12-28, 2026-12-29"></div>
+            <button type="submit" class="btn btn-dark btn-sm mt-8">Save Doctor</button>
+          </form>
+          <div id="docsList"></div>
+        </div>
+
+        <div class="card">
+          <div class="flex-between mb-8">
+            <h3 class="mb-0">Services &amp; Procedures Master</h3>
+            <div class="flex-row">
+              <button type="button" class="btn btn-soft btn-xs" onclick="openServicesImport()">Import CSV / Excel</button>
+              <button type="button" id="svCancelBtn" class="btn btn-soft btn-xs hidden" onclick="resetServiceForm()">Cancel Edit</button>
+            </div>
+          </div>
+          <form id="serviceForm" onsubmit="saveService(event)" class="section-panel mb-10">
+            <input type="hidden" id="svId">
+            <div class="grid2">
+              <div><label for="svName">Service Name *</label><input id="svName" required placeholder="e.g. ECG / Dressing"></div>
+              <div><label for="svCat">Category</label><select id="svCat"><option value="Procedure">Procedure</option><option value="Diagnostic / Lab">Diagnostic / Lab</option><option value="Injection / Dressing">Injection / Dressing</option><option value="Package">Package</option></select></div>
+              <div><label for="svPrice">Price (₹) *</label><input id="svPrice" type="number" min="0" required placeholder="200"></div>
+              <div><label for="svDiscPct">Default Discount (%)</label><input id="svDiscPct" type="number" min="0" max="100" step="0.5" value="0"></div>
+            </div>
+            <button type="submit" class="btn btn-dark btn-sm mt-8">Save Service</button>
+          </form>
+          <div id="servicesList"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="adminSub-formulary" class="hidden">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>Clinic Medicine Formulary Manager</h3>
+            <div class="muted">Edit default dosage/duration for doctor autocomplete or import medicine master from Excel/CSV</div>
+          </div>
+          <div class="flex-row">
+            <button type="button" class="btn btn-soft btn-sm" onclick="openFormularyImport()">Import Medicines (CSV/Excel)</button>
+            <button type="button" class="btn btn-soft btn-sm" onclick="loadFormularyAdmin()">Refresh Formulary</button>
+          </div>
+        </div>
+        <form id="medAdminForm" onsubmit="saveFormularyMed(event)" class="section-panel mb-10">
+          <input type="hidden" id="fmId">
+          <div class="grid3">
+            <div><label for="fmName">Medicine Name *</label><input id="fmName" required placeholder="e.g. Tab. Paracetamol 650mg"></div>
+            <div><label for="fmDosage">Default Regimen</label><input id="fmDosage" placeholder="1-0-1 After Food"></div>
+            <div><label for="fmDur">Default Duration</label><input id="fmDur" placeholder="5 days"></div>
+          </div>
+          <div class="flex-row mt-8">
+            <button type="submit" class="btn btn-dark btn-sm">Save Medicine</button>
+            <button type="button" id="fmCancelBtn" class="btn btn-soft btn-sm hidden" onclick="resetFormularyForm()">Cancel Edit</button>
+          </div>
+        </form>
+        <div style="overflow-x:auto;">
+          <table><thead><tr><th>Medicine</th><th>Default Regimen</th><th>Default Duration</th><th>Uses</th><th>Action</th></tr></thead><tbody id="formularyTbody"></tbody></table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 6: CLINIC ACTIVITY / AUDIT LOG -->
+  <div id="tab-audit" class="wrap hidden">
+    <div class="card">
+      <div class="card-header">
+        <h2>Clinic Activity &amp; Security Audit Log</h2>
+        <div class="flex-row">
+          <input id="alActor" aria-label="Filter by staff User ID" placeholder="Filter by staff User ID..." style="width:170px;" onkeydown="if(event.key==='Enter')loadAuditLog()">
+          <select id="alAction" aria-label="Filter by action" style="width:auto;" onchange="loadAuditLog()">
+            <option value="">All Actions</option>
+            <option value="add_walkin">add_walkin</option>
+            <option value="approve_online">approve_online</option>
+            <option value="update_visit">update_visit</option>
+            <option value="collect_balance">collect_balance</option>
+            <option value="refund_visit">refund_visit</option>
+            <option value="cancel_visit">cancel_visit</option>
+            <option value="save_rx">save_rx</option>
+            <option value="rx_post_completion_revision">rx_post_completion_revision</option>
+            <option value="issue_medical_certificate">issue_medical_certificate</option>
+            <option value="void_medical_certificate">void_medical_certificate</option>
+            <option value="pharmacy_dispense">pharmacy_dispense</option>
+            <option value="lab_update">lab_update</option>
+            <option value="create_user">create_user</option>
+            <option value="reset_user_password">reset_user_password</option>
+            <option value="update_clinic_setup">update_clinic_setup</option>
+            <option value="dpdp_anonymize_patient">dpdp_anonymize_patient</option>
+          </select>
+          <button type="button" class="btn btn-dark btn-sm" onclick="loadAuditLog()">Filter</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto;"><table><thead><tr><th>Time (IST)</th><th>Staff User</th><th>Role</th><th>Action</th><th>Details</th></tr></thead><tbody id="auditTbody"></tbody></table></div>
+    </div>
+  </div>
+</div>
+
+<!-- APPROVE ONLINE BOOKING & COLLECT MODAL -->
+<div id="approveOnlineModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="approveOnlineTitle">
+  <div class="modal modal-sm">
+    <div class="modal-head"><h3 id="approveOnlineTitle">Approve Online Request &amp; Assign Token</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('approveOnlineModal')">Close</button></div>
+    <input type="hidden" id="aoVisitId">
+    <p id="aoPatientInfo" class="muted mb-10"></p>
+    <div class="grid2 mb-8">
+      <div><label for="aoFee">Consultation Fee (₹)</label><input id="aoFee" type="number" min="0" oninput="syncApproveModalAmounts()"></div>
+      <div><label for="aoDisc">Discount (₹)</label><input id="aoDisc" type="number" min="0" value="0" oninput="syncApproveModalAmounts()"></div>
+      <div><label for="aoPayStatus">Payment Status</label><select id="aoPayStatus" onchange="syncApproveModalAmounts()"><option value="Paid">Paid Full</option><option value="Partial">Partial</option><option value="Pending">Pay Later (Pending)</option><option value="Free">Free / Follow-Up</option></select></div>
+      <div><label for="aoPayMode">Mode</label><select id="aoPayMode"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Card">Card</option></select></div>
+    </div>
+    <div id="aoPaidWrap" class="mb-8 hidden"><label for="aoPaidNow">Paid Now (₹)</label><input id="aoPaidNow" type="number" min="0" value="0" oninput="syncApproveModalAmounts()"></div>
+    <div id="aoPreview" class="section-panel mb-10" style="font-size:12px;font-weight:700;color:var(--primary-dark);"></div>
+    <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('approveOnlineModal')">Cancel</button><button type="button" id="aoSubmitBtn" class="btn btn-green" onclick="submitApproveOnline()">Assign Token</button></div>
+  </div>
+</div>
+
+<!-- COLLECT BALANCE MODAL -->
+<div id="collectBalModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="collectBalTitle">
+  <div class="modal modal-sm">
+    <div class="modal-head"><h3 id="collectBalTitle">Collect Balance Due</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('collectBalModal')">Close</button></div>
+    <input type="hidden" id="cbVisitId">
+    <input type="hidden" id="cbMaxAmt">
+    <div class="grid2 mb-12">
+      <div><label for="cbAmt">Amount Collected (₹) <span id="cbMaxHint" class="muted"></span></label><input id="cbAmt" type="number" min="1"></div>
+      <div><label for="cbMode">Payment Mode</label><select id="cbMode"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Card">Card</option></select></div>
+    </div>
+    <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('collectBalModal')">Cancel</button><button type="button" id="cbSubmitBtn" class="btn btn-amber" onclick="submitCollectBalance()">Collect Payment</button></div>
+  </div>
+</div>
+
+<!-- EDIT VISIT MODAL -->
+<div id="editVisitModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="editVisitTitle">
+  <div class="modal">
+    <div class="modal-head"><h3 id="editVisitTitle">Edit Visit &amp; Billing (Audit Logged)</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('editVisitModal')">Close</button></div>
+    <input type="hidden" id="evId">
+    <div class="grid2 mb-8">
+      <div><label for="evAge">Age</label><input id="evAge"></div>
+      <div><label for="evFather">Father/Guardian</label><input id="evFather"></div>
+      <div><label for="evAddr">Address</label><input id="evAddr"></div>
+      <div><label for="evAllergies">Drug Allergies</label><input id="evAllergies"></div>
+    </div>
+    <div class="mb-8"><label for="evRemarks">Reception Clinical Remarks</label><input id="evRemarks"></div>
+    <div class="section-panel mb-8">
+      <div class="flex-between mb-6">
+        <span class="section-label mb-0">Billing Items &amp; Add Procedures</span>
+        <div style="display:flex;gap:4px;">
+          <select id="evServicePick" aria-label="Add procedure to visit" style="width:auto;padding:4px 6px;font-size:11.5px;"></select>
+          <button type="button" class="btn btn-soft btn-xs" onclick="addProcedureToEditModal()">+ Add</button>
+        </div>
+      </div>
+      <div id="evItemsList" class="mb-6"></div>
+    </div>
+    <div class="grid3 mb-8">
+      <div><label for="evFee">Total Fee (₹)</label><input id="evFee" type="number" min="0" oninput="syncEditVisitPreview()"></div>
+      <div><label for="evDisc">Discount (₹)</label><input id="evDisc" type="number" min="0" oninput="syncEditVisitPreview()"></div>
+      <div><label for="evPaid">Paid Amount (₹)</label><input id="evPaid" type="number" min="0" oninput="syncEditVisitPreview()"></div>
+    </div>
+    <div class="grid3 mb-8">
+      <div><label for="evMode">Mode</label><select id="evMode"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Card">Card</option></select></div>
+      <div><label for="evDiscReason">Discount Reason</label><select id="evDiscReason"></select></div>
+      <div><label for="evPayRef">Txn Ref</label><input id="evPayRef" placeholder="Optional"></div>
+    </div>
+    <div id="evPreview" class="muted mb-10" style="font-weight:700;color:var(--primary-dark);"></div>
+    <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('editVisitModal')">Cancel</button><button type="button" id="evSubmitBtn" class="btn btn-dark" onclick="submitEditVisit()">Save Changes</button></div>
+  </div>
+</div>
+
+<!-- EDIT STAFF USER MODAL -->
+<div id="editUserModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="editUserTitle">
+  <div class="modal modal-sm">
+    <div class="modal-head"><h3 id="editUserTitle">Edit Staff User</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('editUserModal')">Close</button></div>
+    <input type="hidden" id="euId">
+    <div class="mb-8"><label for="euFull">Full Name</label><input id="euFull" required></div>
+    <div class="mb-8"><label for="euRole">Role</label><select id="euRole" onchange="document.getElementById('euDocWrap').classList.toggle('hidden',this.value!=='doctor')"><option value="reception">Reception</option><option value="doctor">Doctor</option><option value="pharmacist">Pharmacist (Hospital Pro)</option><option value="lab_tech">Lab Technician (Hospital Pro)</option><option value="pharmacy_lab">Pharmacy / Lab Combined (Pro)</option><option value="clinic_admin">Clinic Admin</option></select></div>
+    <div id="euDocWrap" class="mb-8 hidden"><label for="euDocId">Linked Doctor</label><select id="euDocId"></select></div>
+    <div class="mb-12"><label for="euPhone">Mobile</label><input id="euPhone"></div>
+    <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('editUserModal')">Cancel</button><button type="button" class="btn btn-dark" onclick="submitEditStaffUser()">Update User</button></div>
+  </div>
+</div>
+
+<!-- PATIENT LONGITUDINAL PROFILE MODAL -->
+<div id="ptProfileModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="ppTitle">
+  <div class="modal modal-lg">
+    <div class="modal-head">
+      <h3 id="ppTitle">Patient Longitudinal Profile</h3>
+      <div class="flex-row">
+        <button type="button" class="btn btn-soft btn-xs" onclick="exportDpdpPatientRecord()">Export DPDP JSON</button>
+        <button type="button" id="ppAnonBtn" class="btn btn-outline-red btn-xs hidden" onclick="anonymizePatientProfile()">Erase PII (DPDP)</button>
+        <button type="button" class="btn btn-soft btn-xs" onclick="closeModal('ptProfileModal')">Close</button>
+      </div>
+    </div>
+    <input type="hidden" id="ppId">
+    <div class="grid3 mb-8">
+      <div><label for="ppName">Full Name</label><input id="ppName"></div>
+      <div><label for="ppFather">Father/Guardian</label><input id="ppFather"></div>
+      <div><label for="ppPhone">Mobile</label><input id="ppPhone"></div>
+      <div><label for="ppAge">Age</label><div style="display:flex;gap:4px;"><input id="ppAge" style="flex:1;"><select id="ppAgeUnit" style="width:70px;"><option value="Yrs">Yrs</option><option value="Mos">Mos</option><option value="Days">Days</option></select></div></div>
+      <div><label for="ppBlood">Blood Group</label><select id="ppBlood"><option value="">-- Select --</option><option value="A+">A+</option><option value="A-">A-</option><option value="B+">B+</option><option value="B-">B-</option><option value="O+">O+</option><option value="O-">O-</option><option value="AB+">AB+</option><option value="AB-">AB-</option></select></div>
+      <div><label for="ppAllergies" style="color:var(--red);">Drug Allergies</label><input id="ppAllergies"></div>
+    </div>
+    <div class="grid2 mb-10">
+      <div><label for="ppAddr">Address</label><input id="ppAddr"></div>
+      <div><label for="ppChronic">Chronic Conditions</label><input id="ppChronic" placeholder="e.g. Diabetes, Hypertension"></div>
+    </div>
+    <button type="button" class="btn btn-dark btn-sm mb-12" onclick="savePatientProfileEdit()">Save Profile Updates</button>
+    <div class="section-label">Visit History &amp; Reprints</div>
+    <div id="ppVisitsList" class="section-panel mb-10" style="max-height:220px;overflow:auto;"></div>
+    <div id="ppCertsSection" class="hidden">
+      <div class="section-label">Issued Medical Certificates</div>
+      <div id="ppCertsList" class="section-panel" style="max-height:140px;overflow:auto;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- TRANSFER MODAL -->
+<div id="transferModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="transferModalTitle">
+  <div class="modal modal-sm">
+    <div class="modal-head"><h3 id="transferModalTitle">Transfer / Cross-Refer Patient</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('transferModal')">Close</button></div>
+    <input type="hidden" id="trVisitId">
+    <div class="mb-8"><label for="trDoctor">Target Doctor</label><select id="trDoctor"></select></div>
+    <div class="mb-12"><label for="trReason">Reason / Referral Note</label><input id="trReason" placeholder="e.g. Referred to Eye Dept"></div>
+    <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('transferModal')">Cancel</button><button type="button" id="trSubmitBtn" class="btn btn-dark" onclick="submitTransfer()">Transfer</button></div>
+  </div>
+</div>
+
+<!-- REFUND MODAL -->
+<div id="refundModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="refundModalTitle">
+  <div class="modal modal-sm">
+    <div class="modal-head"><h3 id="refundModalTitle">Issue Refund (Audit Logged)</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('refundModal')">Close</button></div>
+    <input type="hidden" id="rfVisitId">
+    <input type="hidden" id="rfMaxAmt">
+    <div class="mb-8"><label for="rfAmt">Refund Amount (₹) <span id="rfMaxHint" class="muted"></span></label><input id="rfAmt" type="number" min="1"></div>
+    <div class="mb-12"><label for="rfReason">Mandatory Reason (min 3 chars)</label><input id="rfReason" required minlength="3" placeholder="e.g. Cancelled before consultation"></div>
+    <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('refundModal')">Cancel</button><button type="button" id="rfSubmitBtn" class="btn btn-red" onclick="submitRefund()">Confirm Refund</button></div>
+  </div>
+</div>
+
+<!-- SUPPORT TICKET MODAL -->
+<div id="ticketModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="ticketModalTitle">
+  <div class="modal modal-sm">
+    <div class="modal-head"><h3 id="ticketModalTitle">Raise Support Ticket (Zero-PHI)</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('ticketModal')">Close</button></div>
+    <p class="muted mb-10">Do not enter patient names or medical details here. Our support team will help you quickly.</p>
+    <div class="grid2 mb-8">
+      <div><label for="tkCat">Category</label><select id="tkCat"><option value="billing">Billing / Receipt</option><option value="login">Login / Staff Access</option><option value="print">Printer / TV Display</option><option value="general">Other Help</option></select></div>
+      <div><label for="tkPrio">Priority</label><select id="tkPrio"><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></div>
+    </div>
+    <div class="mb-8"><label for="tkSubj">Subject *</label><input id="tkSubj" placeholder="Brief summary of the issue"></div>
+    <div class="mb-12"><label for="tkDesc">Details</label><textarea id="tkDesc" rows="3" placeholder="What happened?"></textarea></div>
+    <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('ticketModal')">Cancel</button><button type="button" class="btn btn-amber" onclick="submitSupportTicket()">Send Ticket</button></div>
+  </div>
+</div>
+
+<!-- OWN PASSWORD MODAL -->
+<div id="ownPwdModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="ownPwdTitle">
+  <div class="modal modal-sm">
+    <div class="modal-head"><h3 id="ownPwdTitle">Change My Password</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('ownPwdModal')">Close</button></div>
+    <div class="mb-8"><label for="opOld">Current Password</label><input id="opOld" type="password" required></div>
+    <div class="mb-12"><label for="opNew">New Password (min 8 chars)</label><input id="opNew" type="password" required minlength="8"></div>
+    <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('ownPwdModal')">Cancel</button><button type="button" class="btn btn-dark" onclick="submitOwnPassword()">Update</button></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+let state = {
+    token: getSessionToken(CONFIG.STORAGE.STAFF_TOKEN),
+    user: null, clinic: null, departments: [], doctors: [], services: [], shifts: [], tokens: [], stats: {},
+    targetDay: getTodayIST(), today: "", knownVersion: null, knownMetaVersion: null,
+    captchaId: "", turnstileWidgetId: null, turnstileToken: "",
+    lookupTimer: null, phoneWarnMatches: [], histOffset: 0, histLimit: 50, histVisits: [], histEod: {}, histByDoc: [], histByStaff: [],
+    lastOnlineCount: 0, billProcedures: [], currentIdemKey: makeIdempotencyKey(), subscription: null, saasPayments: [],
+    profilePatient: null, profileVisits: [], profileCerts: [], lookupPatients: [], followups: [],
+    selectedPatientFreeEligible: false, manualFeeTouched: false, editingBillingItems: [],
+    qStatusFilter: "active", pharmFilter: "all", ptDirFilter: "all", fuBucket: "all",
+    clinicUsers: [], formularyMeds: [], inFlightAction: false
+};
+let staffPoller = null;
+
+function hydrateRecIcons() {
+    document.getElementById("recLoginMark").innerHTML = icon("cross");
+    document.getElementById("recTopMark").innerHTML = icon("cross");
+    document.getElementById("recCapRefreshBtn").innerHTML = icon("refresh") + " Refresh";
+    document.getElementById("qRefreshBtn").innerHTML = icon("refresh");
+    document.getElementById("qrPosterBtn").innerHTML = icon("qr") + " Print A4 QR Poster";
+    document.getElementById("csvExportBtn").innerHTML = icon("download") + " Export Full CSV";
+    document.getElementById("wPurpose").innerHTML = buildSelectOptions(VISIT_PURPOSES, "Consultation");
+    document.getElementById("wRefSrc").innerHTML = buildSelectOptions(REFERRAL_SOURCES, "Walk-in");
+    document.getElementById("wDiscReason").innerHTML = buildSelectOptions(DISCOUNT_REASONS, "", "-- Discount Reason --");
+    document.getElementById("evDiscReason").innerHTML = buildSelectOptions(DISCOUNT_REASONS, "", "-- Discount Reason --");
+    document.getElementById("sState").innerHTML = buildSelectOptions(INDIAN_STATES, "", "-- Select State --");
+    document.getElementById("dcSpec").innerHTML = buildSelectOptions(DOCTOR_SPECIALTIES, "General Physician");
+    document.getElementById("wAllergyChips").innerHTML = ALLERGY_CHIPS.map((a) => `<button type="button" class="chip" onclick="appendChipValue(document.getElementById('wAllergies'),'${escapeJsAttr(a)}')">${escapeHTML(a)}</button>`).join("");
+    document.getElementById("sClosedWeekdays").innerHTML = WEEKDAY_LABELS.map((w) => `<label class="checkbox-row mb-0"><input type="checkbox" name="closedWd" value="${w.id}"><span>${w.short}</span></label>`).join("");
+}
+
+function setMobileQueuePane(pane) {
+    const reg = document.getElementById("regPanel");
+    const q = document.getElementById("queuePanel");
+    const bReg = document.getElementById("mobBtnReg");
+    const bQ = document.getElementById("mobBtnQ");
+    if (pane === "queue") {
+        reg.classList.add("mobile-hide-panel");
+        q.classList.remove("mobile-hide-panel");
+        bReg.className = "btn btn-soft btn-sm";
+        bQ.className = "btn btn-dark btn-sm";
+    } else {
+        reg.classList.remove("mobile-hide-panel");
+        q.classList.add("mobile-hide-panel");
+        bReg.className = "btn btn-dark btn-sm";
+        bQ.className = "btn btn-soft btn-sm";
+    }
+}
+
+function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
+
+function autoPrintStorageKey() {
+    const uname = (state.user && state.user.username) ? state.user.username : "default";
+    return `${CONFIG.STORAGE.AUTO_PRINT_SLIP}_${uname}`;
+}
+function saveAutoPrintPref(checked) {
+    try { localStorage.setItem(autoPrintStorageKey(), checked ? "1" : "0"); } catch (_) {}
+}
+
+async function refreshLoginCaptcha() {
+    state.turnstileToken = "";
+    if (isTurnstileEnabled()) {
+        document.getElementById("recSvgBox").classList.add("hidden");
+        document.getElementById("recTurnstileWrap").classList.remove("hidden");
+        try {
+            await loadTurnstileScript();
+            if (state.turnstileWidgetId !== null && window.turnstile) {
+                window.turnstile.reset(state.turnstileWidgetId);
+            } else if (window.turnstile) {
+                state.turnstileWidgetId = window.turnstile.render("#recTurnstileBox", {
+                    sitekey: CONFIG.SECURITY.TURNSTILE_SITE_KEY,
+                    callback: (tok) => { state.turnstileToken = tok; },
+                    "expired-callback": () => { state.turnstileToken = ""; if (window.turnstile) window.turnstile.reset(state.turnstileWidgetId); },
+                    "error-callback": () => { state.turnstileToken = ""; }
+                });
+            }
+        } catch (err) {
+            showToast(err && err.message ? err.message : "Failed to load security check.", "error");
+        }
+        return;
+    }
+    const res = await api("getCaptcha");
+    if (res.success) {
+        state.captchaId = res.captcha_id;
+        renderSafeCaptchaSvg("recCaptchaSvg", res.svg);
+        document.getElementById("recCaptchaAns").value = "";
+    } else {
+        showToast(res.message || "Failed to load security code.", "error");
+    }
+}
+
+async function handleStaffLogin(e) {
+    e.preventDefault();
+    const turnstileTok = state.turnstileToken;
+    if (isTurnstileEnabled() && !turnstileTok) { showToast("Please complete the Cloudflare security check first.", "warn"); return; }
+    state.turnstileToken = "";
+    const btn = document.getElementById("lgBtn"); btn.disabled = true; btn.textContent = "Signing in...";
+    try {
+        const res = await api("staffLogin", { slug: CONFIG.TENANT.SLUG, username: document.getElementById("lgUser").value.trim(), password: document.getElementById("lgPass").value, portal: "reception", captcha_id: state.captchaId, captcha_answer: document.getElementById("recCaptchaAns").value.trim(), turnstileToken: turnstileTok });
+        if (!res.success) { showToast(res.message || "Login failed.", "error"); refreshLoginCaptcha(); return; }
+        state.token = res.token; state.user = res.user;
+        setSessionToken(CONFIG.STORAGE.STAFF_TOKEN, res.token);
+        enterApp();
+    } finally { btn.disabled = false; btn.textContent = "Sign In"; }
+}
+
+function logoutStaff() {
+    const tokToRevoke = state.token;
+    closeAllOpenModals();
+    clearSessionToken(CONFIG.STORAGE.STAFF_TOKEN);
+    state.token = ""; state.user = null; state.clinic = null;
+    state.knownVersion = null; state.knownMetaVersion = null;
+    state.tokens = []; state.histVisits = []; state.followups = []; state.saasPayments = [];
+    state.selectedPatientFreeEligible = false; state.manualFeeTouched = false;
+    if (staffPoller) staffPoller.stop();
+    ["queueList", "ptDirTbody", "fuTbody", "histTbody", "auditTbody", "pharmacyList", "usersList", "subPayTbody"].forEach((id) => {
+        const el = document.getElementById(id); if (el) el.innerHTML = "";
+    });
+    document.getElementById("navTabsBar").classList.remove("hidden");
+    document.getElementById("pharmacyView").classList.add("hidden");
+    document.getElementById("topDoctorLink").classList.add("hidden");
+    document.getElementById("topPharmacyLink").classList.add("hidden");
+    document.getElementById("topLabLink").classList.add("hidden");
+    switchTab("queue", true);
+    document.getElementById("expiredBox").classList.add("hidden");
+    document.getElementById("appView").classList.add("hidden");
+    document.getElementById("loginView").classList.remove("hidden");
+    refreshLoginCaptcha();
+    if (tokToRevoke) api("revokeSession", { token: tokToRevoke, kind: "staff" });
+}
+
+function syncWalkinDateMin(todayStr) {
+    const minDay = todayStr || getTodayIST();
+    const wEl = document.getElementById("wDate");
+    if (!wEl) return;
+    wEl.min = minDay;
+    if (!wEl.value || (compareYMD(wEl.value, minDay) ?? 0) < 0) wEl.value = minDay;
+}
+
+function enterApp() {
+    document.getElementById("expiredBox").classList.add("hidden");
+    document.getElementById("loginView").classList.add("hidden");
+    document.getElementById("appView").classList.remove("hidden");
+    const today = getTodayIST();
+    syncWalkinDateMin(today);
+    document.getElementById("wShift").value = getDefaultShiftIST();
+    document.getElementById("qDayPicker").value = today;
+    document.getElementById("pharmDayPicker").value = today;
+    document.getElementById("hFrom").value = today; document.getElementById("hTo").value = today;
+    document.getElementById("fuFrom").value = addDaysYMD(today, -15); document.getElementById("fuTo").value = addDaysYMD(today, 30);
+    setMobileQueuePane("reg");
+    updateBillingPreview();
+    if (staffPoller) staffPoller.start(true);
+    else pollDashboard(true);
+}
+
+function switchTab(tab, skipLoad = false) {
+    document.querySelectorAll(".nav-tab").forEach((b) => {
+        const active = b.dataset.tab === tab;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+    });
+    ["queue", "patients", "followups", "history", "admin", "audit"].forEach((t) => document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab));
+    if (skipLoad) return;
+    if (tab === "patients") loadPatientsDirectory();
+    if (tab === "followups") loadFollowups();
+    if (tab === "history") loadHistory();
+    if (tab === "admin") loadAdminConsole();
+    if (tab === "audit") loadAuditLog();
+}
+
+async function pollDashboard(force = false) {
+    if (!state.token) return false;
+    const res = await api("getStaffDashboard", {
+        slug: CONFIG.TENANT.SLUG, portal: "reception", token: state.token,
+        known_version: force ? null : state.knownVersion,
+        known_meta_version: force ? null : state.knownMetaVersion,
+        known_day: state.today || null,
+        day: state.targetDay
+    });
+    if (!res.success) {
+        if (res.expired) {
+            if (staffPoller) staffPoller.stop();
+            document.getElementById("appView").classList.add("hidden");
+            document.getElementById("expiredBox").classList.remove("hidden");
+            document.getElementById("expTitle").textContent = res.clinic_name || "Clinic Subscription Inactive";
+            document.getElementById("expMsg").textContent = (res.message || "Subscription paused.") + (res.support_phone ? ` (Support: ${res.support_phone})` : "");
+            return false;
+        }
+        if (res.auth_error) { logoutStaff(); return false; }
+        if (force) showToast(res.message || "Failed to load dashboard.", "error");
+        return false;
+    }
+    if (res.today) {
+        state.today = res.today;
+        syncWalkinDateMin(res.today);
+    }
+    if (res.unchanged) return false;
+
+    const first = state.clinic === null;
+    state.knownVersion = res.queue_version;
+    if (res.meta_version !== undefined) state.knownMetaVersion = res.meta_version;
+    state.user = res.user;
+    if (!res.meta_unchanged) {
+        state.clinic = res.clinic;
+        state.departments = res.departments || [];
+        state.doctors = res.doctors || [];
+        state.services = res.services || [];
+        state.subscription = res.subscription || null;
+        state.saasPayments = res.saas_payments || [];
+        renderAnnouncementBanner("annBanner", res.announcements || []);
+        renderSubscriptionBanner();
+    }
+    state.shifts = res.shifts || [];
+    state.tokens = res.tokens || [];
+    state.stats = res.stats || {};
+
+    applyThemePreset(state.clinic.theme);
+    if (state.user && state.user.must_change_password) { openOwnPwdModal(true); }
+    document.getElementById("wAutoPrint").checked = localStorage.getItem(autoPrintStorageKey()) === "1";
+    document.getElementById("topClinicName").textContent = state.clinic.name;
+    document.getElementById("topUserBadge").textContent = `${state.user.full_name} (${state.user.role})`;
+    const docLink = document.getElementById("topDoctorLink");
+    docLink.href = `doctor.html?c=${encodeURIComponent(state.clinic.slug)}`;
+    docLink.classList.toggle("hidden", state.user.role !== "clinic_admin");
+    const hasPharmMod = hasHospitalModule(state.clinic, "pharmacy");
+    const hasLabMod = hasHospitalModule(state.clinic, "lab");
+    const qSlug = `?c=${encodeURIComponent(state.clinic.slug)}`;
+    const pharmLink = document.getElementById("topPharmacyLink");
+    pharmLink.href = `pharmacy.html${qSlug}`;
+    pharmLink.classList.toggle("hidden", !(hasPharmMod && (state.user.role === "clinic_admin" || state.user.role === "pharmacy_lab")));
+    const labLink = document.getElementById("topLabLink");
+    labLink.href = `lab.html${qSlug}`;
+    labLink.classList.toggle("hidden", !(hasLabMod && (state.user.role === "clinic_admin" || state.user.role === "pharmacy_lab")));
+    syncRoleDropdownOptions(hasPharmMod, hasLabMod);
+    document.getElementById("topTvLink").href = `index.html?c=${encodeURIComponent(state.clinic.slug)}&tv=1`;
+    document.getElementById("fuBadge").textContent = res.followups_due_count || 0;
+
+    if (state.user.role === "pharmacy_lab") {
+        document.getElementById("navTabsBar").classList.add("hidden");
+        ["tab-queue","tab-patients","tab-followups","tab-history","tab-admin","tab-audit"].forEach((id) => document.getElementById(id).classList.add("hidden"));
+        document.getElementById("pharmacyView").classList.remove("hidden");
+        const pvP = document.getElementById("pvPharmPortalBtn");
+        const pvL = document.getElementById("pvLabPortalBtn");
+        if (pvP) { pvP.href = `pharmacy.html${qSlug}`; pvP.classList.toggle("hidden", !hasPharmMod); }
+        if (pvL) { pvL.href = `lab.html${qSlug}`; pvL.classList.toggle("hidden", !hasLabMod); }
+        renderPharmacyView();
+        return true;
+    }
+
+    document.getElementById("navTabsBar").classList.remove("hidden");
+    document.getElementById("pharmacyView").classList.add("hidden");
+    document.getElementById("adminTabBtn").classList.toggle("hidden", state.user.role !== "clinic_admin");
+    document.getElementById("auditTabBtn").classList.toggle("hidden", state.user.role !== "clinic_admin");
+
+    const pendingNow = Number(state.stats.pending_online || 0);
+    if (!first && pendingNow > state.lastOnlineCount) playOnlineRequestRing();
+    state.lastOnlineCount = pendingNow;
+
+    if (first || !res.meta_unchanged) {
+        populateSelectors(first);
+        renderServicePicker();
+    }
+    if (first) document.getElementById("wShift").value = getDefaultShiftIST(state.clinic);
+    updateWalkinDocNotice();
+    renderKpis();
+    renderQueueList();
+    return true;
+}
+
+function setPharmFilter(f, btn) {
+    state.pharmFilter = f;
+    document.querySelectorAll("#pharmPills .pill").forEach((b) => b.classList.toggle("active", b === btn));
+    renderPharmacyView();
+}
+function onPharmDayChange() {
+    state.targetDay = document.getElementById("pharmDayPicker").value || getTodayIST();
+    pollDashboard(true);
+}
+async function setPharmacyStatus(visitId, dispenseStatus) {
+    const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "pharmacy_dispense", payload: { visit_id: visitId, dispense_status: dispenseStatus } });
+    showToast(res.success ? `Marked ${dispenseStatus}` : res.message, res.success ? "success" : "error");
+    if (res.success && res.visit) applyVisitToState(res.visit, res.queue_version);
+}
+async function setLabStatus(visitId, labStatus) {
+    const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "lab_update", payload: { visit_id: visitId, lab_status: labStatus } });
+    showToast(res.success ? `Lab: ${labStatus.replace("_", " ")}` : res.message, res.success ? "success" : "error");
+    if (res.success && res.visit) applyVisitToState(res.visit, res.queue_version);
+}
+
+function renderPharmacyView() {
+    const q = (document.getElementById("pharmSearch") ? document.getElementById("pharmSearch").value.trim().toLowerCase() : "");
+    const finalized = state.tokens.filter((v) => {
+        if (v.status !== "completed") return false;
+        const hasMeds = Array.isArray(v.rx_medicines) && v.rx_medicines.length > 0;
+        const hasLabs = Boolean((v.lab_tests && v.lab_tests.trim() !== "") || (v.advised_procedures && v.advised_procedures.trim() !== ""));
+        if (!hasMeds && !hasLabs) return false;
+        if (state.pharmFilter === "pending_meds" && (!hasMeds || v.dispense_status === "dispensed")) return false;
+        if (state.pharmFilter === "dispensed" && v.dispense_status !== "dispensed") return false;
+        if (state.pharmFilter === "labs" && !hasLabs) return false;
+        if (!q) return true;
+        const hay = [v.name, v.uhid, v.phone, v.doctor_name, v.lab_tests, ...(v.rx_medicines || []).map((m) => m.name)].join(" ").toLowerCase();
+        return hay.includes(q);
+    });
+    document.getElementById("pharmacyList").innerHTML = finalized.map((v) => {
+        const meds = Array.isArray(v.rx_medicines) ? v.rx_medicines : [];
+        const disp = v.dispense_status || "pending";
+        const labSt = v.lab_status || "pending";
+        const hasAllergy = v.drug_allergies && !/^nkda$/i.test(String(v.drug_allergies).trim());
+        const ageTxt = v.age ? `${v.age}${v.age_unit && !/[A-Za-z]/.test(String(v.age)) ? " " + v.age_unit : ""}` : "-";
+        return `<div class="q-item">
+            <div class="flex-between">
+                <div>
+                    <strong>${escapeHTML(v.token_label || ("#" + v.token_no))} — ${escapeHTML(v.name)}</strong>
+                    <span class="muted">(${escapeHTML(ageTxt)}/${escapeHTML(v.gender || "-")}) • ${escapeHTML(v.uhid || "-")}</span>
+                    ${hasAllergy ? `<span class="badge b-red">Allergy: ${escapeHTML(v.drug_allergies)}</span>` : ""}
+                </div>
+                <div class="flex-row">
+                    <span class="badge ${disp === "dispensed" ? "b-green" : "b-amber"}">Rx: ${escapeHTML(disp.toUpperCase())}</span>
+                    ${v.lab_tests ? `<span class="badge ${labSt === "ready" ? "b-blue" : "b-slate"}">Lab: ${escapeHTML(labSt.replace("_", " ").toUpperCase())}</span>` : ""}
+                    <span class="badge b-slate">${escapeHTML(v.doctor_name)}</span>
+                    <button type="button" class="btn btn-soft btn-xs" onclick="printRxById('${escapeJsAttr(v.id)}')">${icon("print")} Rx</button>
+                </div>
+            </div>
+            ${meds.length ? `<div class="mt-6" style="font-size:12.5px;"><strong>Medicines:</strong> ${meds.map((m) => `${escapeHTML(m.name)} (${escapeHTML([m.dosage, m.timing].filter(Boolean).join(" "))} • ${escapeHTML(m.duration)})`).join(" | ")}</div>` : ""}
+            ${v.lab_tests ? `<div class="mt-6" style="font-size:12.5px;color:var(--primary-dark);"><strong>Lab Tests:</strong> ${escapeHTML(v.lab_tests)}</div>` : ""}
+            ${v.advised_procedures ? `<div class="mt-4" style="font-size:12px;color:var(--slate-700);"><strong>Procedures Advised:</strong> ${escapeHTML(v.advised_procedures)}</div>` : ""}
+            <div class="flex-row mt-8">
+                ${meds.length ? (disp === "dispensed"
+                    ? `<button type="button" class="btn btn-soft btn-xs" onclick="setPharmacyStatus('${escapeJsAttr(v.id)}','pending')">Undo Dispensed</button>`
+                    : `<button type="button" class="btn btn-green btn-xs" onclick="setPharmacyStatus('${escapeJsAttr(v.id)}','dispensed')">Mark Dispensed</button>`) : ""}
+                ${v.lab_tests ? `
+                    <button type="button" class="btn btn-soft btn-xs" onclick="setLabStatus('${escapeJsAttr(v.id)}','sample_collected')">Sample Collected</button>
+                    <button type="button" class="btn btn-dark btn-xs" onclick="setLabStatus('${escapeJsAttr(v.id)}','ready')">Report Ready</button>` : ""}
+            </div>
+        </div>`;
+    }).join("") || `<div class="muted" style="text-align:center;padding:24px;">No finalized prescriptions match this filter on ${escapeHTML(formatDateLabel(state.targetDay))}.</div>`;
+}
+
+function populateSelectors(isFirstLoad = false) {
+    const activeDepts = state.departments.filter((d) => d.is_active !== false);
+    const activeDocs = state.doctors.filter((d) => d.is_active !== false);
+    const wDeptWrap = document.getElementById("wDeptWrap");
+    const qDeptFilter = document.getElementById("qDeptFilter");
+    const hDeptWrap = document.getElementById("hDeptWrap");
+    const wDeptSel = document.getElementById("wDept");
+    const prevWDept = wDeptSel.value;
+    const prevQDept = qDeptFilter.value;
+    if (activeDepts.length > 1) {
+        wDeptWrap.classList.remove("hidden");
+        qDeptFilter.classList.remove("hidden");
+        if (hDeptWrap) hDeptWrap.classList.remove("hidden");
+        wDeptSel.innerHTML = activeDepts.map((d) => `<option value="${escapeHTML(d.dept_id)}">${escapeHTML(d.name)}</option>`).join("");
+        if (!isFirstLoad && prevWDept && activeDepts.some((d) => d.dept_id === prevWDept)) wDeptSel.value = prevWDept;
+        qDeptFilter.innerHTML = `<option value="">All Depts</option>` + activeDepts.map((d) => `<option value="${escapeHTML(d.dept_id)}">${escapeHTML(d.name)}</option>`).join("");
+        if (prevQDept && activeDepts.some((d) => d.dept_id === prevQDept)) qDeptFilter.value = prevQDept;
+        document.getElementById("hDept").innerHTML = `<option value="">All Depts</option>` + state.departments.map((d) => `<option value="${escapeHTML(d.dept_id)}">${escapeHTML(d.name)}${d.is_active === false ? " [Archived]" : ""}</option>`).join("");
+    } else {
+        wDeptWrap.classList.add("hidden");
+        qDeptFilter.classList.add("hidden");
+        if (hDeptWrap) hDeptWrap.classList.add("hidden");
+    }
+    const prevQDoc = document.getElementById("qDocFilter").value;
+    const activeDocOpts = activeDocs.map((d) => `<option value="${escapeHTML(d.doctor_id)}">${escapeHTML(d.name)}</option>`).join("");
+    const allDocOpts = state.doctors.map((d) => `<option value="${escapeHTML(d.doctor_id)}">${escapeHTML(d.name)}${d.is_active === false ? " [Inactive]" : ""}</option>`).join("");
+    document.getElementById("qDocFilter").innerHTML = `<option value="">All Doctors</option>` + activeDocOpts;
+    if (prevQDoc && activeDocs.some((d) => d.doctor_id === prevQDoc)) document.getElementById("qDocFilter").value = prevQDoc;
+    document.getElementById("hDoc").innerHTML = `<option value="">All Doctors</option>` + allDocOpts;
+    document.getElementById("fuDocFilter").innerHTML = `<option value="">All Doctors</option>` + activeDocOpts;
+    document.getElementById("trDoctor").innerHTML = activeDocOpts;
+    onWalkinDeptChange(!isFirstLoad);
+}
+
+function renderServicePicker() {
+    const opts = `<option value="">+ Procedure...</option>` + state.services.map((s) => {
+        const disc = Number(s.discount_pct || 0);
+        const net = Math.round(Number(s.price || 0) * (1 - disc / 100) * 100) / 100;
+        return `<option value="${escapeHTML(s.id)}">${escapeHTML(s.name)} (₹${net}${disc > 0 ? ` • -${disc}%` : ""})</option>`;
+    }).join("");
+    document.getElementById("wServicePick").innerHTML = opts;
+    const evSel = document.getElementById("evServicePick");
+    if (evSel) evSel.innerHTML = opts;
+}
+
+function addProcedureToBill() {
+    const sid = document.getElementById("wServicePick").value;
+    const sv = state.services.find((x) => x.id === sid);
+    if (!sv) return;
+    const disc = Number(sv.discount_pct || 0);
+    const netPrice = Math.round(Number(sv.price ?? 0) * (1 - disc / 100) * 100) / 100;
+    const exclProc = Boolean(state.clinic && state.clinic.followup_rules && state.clinic.followup_rules.exclude_procedures);
+    if (document.getElementById("wPayStatus").value === "Free" && netPrice > 0) {
+        document.getElementById("wPayStatus").value = "Paid";
+    }
+    state.manualFeeTouched = false;
+    state.billProcedures.push({ name: disc > 0 ? `${sv.name} (-${disc}%)` : sv.name, price: netPrice });
+    if (exclProc && state.selectedPatientFreeEligible) {
+        showToast("Note: Clinic policy charges regular fee when procedures are billed on follow-up.", "info");
+    }
+    recalcBillTotal();
+    document.getElementById("wServicePick").value = "";
+}
+function removeProcedure(idx) {
+    state.manualFeeTouched = false;
+    state.billProcedures.splice(idx, 1);
+    if (state.billProcedures.length === 0 && state.selectedPatientFreeEligible) {
+        document.getElementById("wPayStatus").value = "Free";
+    }
+    recalcBillTotal();
+}
+function onManualFeeEdit() {
+    state.manualFeeTouched = true;
+    updateBillingPreview();
+}
+function setWalkinQuickDate(offsetDays) {
+    const base = state.today || getTodayIST();
+    document.getElementById("wDate").value = addDaysYMD(base, offsetDays);
+    updateWalkinDocNotice();
+}
+function recalcBillTotal() {
+    const doc = state.doctors.find((d) => d.doctor_id === document.getElementById("wDoctor").value);
+    const dept = doc ? state.departments.find((dp) => dp.dept_id === doc.dept_id) : null;
+    const defaultFee = (doc && doc.consultation_fee != null) ? Number(doc.consultation_fee) : (dept && dept.default_fee != null) ? Number(dept.default_fee) : Number((state.clinic && state.clinic.consultation_fee) ?? 300);
+    const exclProc = Boolean(state.clinic && state.clinic.followup_rules && state.clinic.followup_rules.exclude_procedures);
+    const freeConsult = state.selectedPatientFreeEligible && (!exclProc || state.billProcedures.length === 0);
+    const payStatus = document.getElementById("wPayStatus").value;
+    const baseFee = (payStatus === "Free" || freeConsult) ? 0 : defaultFee;
+    const procSum = state.billProcedures.reduce((a, b) => a + Number(b.price ?? 0), 0);
+    if (!state.manualFeeTouched) {
+        document.getElementById("wFee").value = (payStatus === "Free" && procSum === 0) ? 0 : (baseFee + procSum);
+    }
+    document.getElementById("wProcChips").innerHTML = state.billProcedures.map((p, i) => `<span class="badge b-blue" style="margin:2px;">${escapeHTML(p.name)} ₹${p.price} <button type="button" onclick="removeProcedure(${i})" aria-label="Remove procedure" style="border:none;background:none;color:inherit;cursor:pointer;font-weight:700;padding:0 2px;">×</button></span>`).join("");
+    updateBillingPreview();
+}
+function togglePayModeUI() {
+    const mode = document.getElementById("wPayMode").value;
+    const isSplit = mode === "Split";
+    document.getElementById("wSplitWrap").classList.toggle("hidden", !isSplit);
+    document.getElementById("wPayRefWrap").classList.toggle("hidden", mode === "Cash");
+    if (isSplit) {
+        const fee = Math.max(Number(document.getElementById("wFee").value || 0), 0);
+        const disc = Math.max(Number(document.getElementById("wDisc").value || 0), 0);
+        const net = Math.max(fee - disc, 0);
+        if (Number(document.getElementById("wSplitCash").value || 0) === 0 && Number(document.getElementById("wSplitUpi").value || 0) === 0) {
+            document.getElementById("wSplitCash").value = Math.floor(net / 2);
+            document.getElementById("wSplitUpi").value = net - Math.floor(net / 2);
+        }
+    }
+    updateBillingPreview();
+}
+function computeBillingAmounts() {
+    const fee = Math.max(Number(document.getElementById("wFee").value || 0), 0);
+    const disc = Math.max(Number(document.getElementById("wDisc").value || 0), 0);
+    const net = Math.max(fee - disc, 0);
+    const status = document.getElementById("wPayStatus").value;
+    const mode = document.getElementById("wPayMode").value;
+    let paid = 0, bal = 0;
+    if (status === "Free" || net === 0) { paid = 0; bal = 0; }
+    else if (mode === "Split") {
+        const sc = Math.max(Number(document.getElementById("wSplitCash").value || 0), 0);
+        const su = Math.max(Number(document.getElementById("wSplitUpi").value || 0), 0);
+        paid = Math.min(sc + su, net);
+        bal = Math.max(net - paid, 0);
+    } else if (status === "Pending") { paid = 0; bal = net; }
+    else if (status === "Partial") {
+        paid = Math.min(Math.max(Number(document.getElementById("wPaidNow").value || 0), 0), net);
+        bal = Math.max(net - paid, 0);
+    } else {
+        paid = net; bal = 0;
+    }
+    return { fee, disc, net, paid, bal, status: net === 0 ? "Free" : (mode === "Split" ? (bal === 0 ? "Paid" : (paid > 0 ? "Partial" : "Pending")) : status) };
+}
+function updateBillingPreview() {
+    const disc = Math.max(Number(document.getElementById("wDisc").value || 0), 0);
+    document.getElementById("wDiscReasonWrap").classList.toggle("hidden", disc <= 0);
+    const el = document.getElementById("wBillPreview");
+    if (!el) return;
+    const b = computeBillingAmounts();
+    el.textContent = `Net Payable: ₹${b.net} • Paid Now: ₹${b.paid} • Balance Due: ₹${b.bal}`;
+}
+function togglePartialInput() {
+    const status = document.getElementById("wPayStatus").value;
+    const mode = document.getElementById("wPayMode").value;
+    document.getElementById("wPaidNowWrap").classList.toggle("hidden", status !== "Partial" || mode === "Split");
+    if (status !== "Partial") document.getElementById("wPaidNow").value = 0;
+    if (status === "Free") {
+        document.getElementById("wFee").value = 0;
+    } else if (!state.manualFeeTouched) {
+        recalcBillTotal();
+    }
+    updateBillingPreview();
+}
+
+function updateWalkinDocNotice() {
+    const docId = document.getElementById("wDoctor").value;
+    const doc = state.doctors.find((d) => d.doctor_id === docId);
+    const day = document.getElementById("wDate").value || (state.today || getTodayIST());
+    const shift = document.getElementById("wShift").value || "morning";
+    const el = document.getElementById("wDocNotice");
+    if (!el || !doc) { if (el) el.classList.add("hidden"); return; }
+    const notes = [];
+    const leaveDates = Array.isArray(doc.on_leave_dates) ? doc.on_leave_dates : [];
+    if ((doc.is_on_leave && day === (state.today || getTodayIST())) || leaveDates.includes(day)) {
+        notes.push(`${doc.name} is marked ON LEAVE on ${formatDateLabel(day)}.`);
+    }
+    if (Number(doc.max_tokens_per_shift || 0) > 0 && day === state.targetDay) {
+        const cnt = state.tokens.filter((t) => t.doctor_id === doc.doctor_id && t.shift_key === shift && t.status !== "cancelled").length;
+        if (cnt >= doc.max_tokens_per_shift) notes.push(`Shift token cap reached (${cnt}/${doc.max_tokens_per_shift}).`);
+    }
+    if (notes.length) {
+        el.textContent = notes.join(" ");
+        el.classList.remove("hidden");
+    } else {
+        el.classList.add("hidden");
+    }
+}
+
+function onWalkinDeptChange(preserveValues = false) {
+    const activeDepts = state.departments.filter((d) => d.is_active !== false);
+    const activeDocs = state.doctors.filter((d) => d.is_active !== false);
+    const chosenDeptId = activeDepts.length > 1 ? document.getElementById("wDept").value : (activeDepts[0] ? activeDepts[0].dept_id : "");
+    const dept = activeDepts.find((d) => d.dept_id === chosenDeptId) || activeDepts[0] || null;
+    const docs = chosenDeptId ? activeDocs.filter((d) => d.dept_id === chosenDeptId) : activeDocs;
+    const list = docs.length ? docs : activeDocs;
+    const docSel = document.getElementById("wDoctor");
+    const prevDoc = docSel.value;
+    docSel.innerHTML = list.map((d) => `<option value="${escapeHTML(d.doctor_id)}">${escapeHTML(d.name)}${d.is_on_leave ? " [ON LEAVE]" : ""}${Number(d.max_tokens_per_shift || 0) > 0 ? " (Max " + d.max_tokens_per_shift + ")" : ""}</option>`).join("");
+    if (preserveValues && prevDoc && list.some((d) => d.doctor_id === prevDoc)) docSel.value = prevDoc;
+
+    if (!preserveValues) onWalkinDoctorChange();
+
+    const prevIntake = {};
+    if (preserveValues) {
+        document.querySelectorAll("#wIntakeGrid input[data-intake-key]").forEach((inp) => { prevIntake[inp.dataset.intakeKey] = inp.value; });
+    }
+    const fields = getDeptIntakeFields(dept, state.clinic);
+    document.getElementById("intakeTitle").textContent = dept ? `Pre-Exam Intake (${dept.name})` : "Pre-Exam Intake";
+    document.getElementById("wIntakeGrid").innerHTML = fields.map((f) => `<div><label>${escapeHTML(f.label)}</label><input data-intake-key="${escapeHTML(f.label)}" placeholder="${escapeHTML(f.placeholder || "")}" value="${escapeHTML(prevIntake[f.label] || "")}"></div>`).join("");
+    updateWalkinDocNotice();
+}
+function onWalkinDoctorChange() {
+    state.manualFeeTouched = false;
+    recalcBillTotal();
+    updateWalkinDocNotice();
+}
+
+function onWalkinPhoneInput(inp) {
+    inp.value = inp.value.replace(/[^0-9]/g, "").slice(0, 10);
+    const warnEl = document.getElementById("dupPhoneBox");
+    state.phoneWarnMatches = [];
+    if (inp.value.length < 10 || document.getElementById("wPatientId").value) {
+        warnEl.classList.add("hidden");
+        return;
+    }
+    clearTimeout(state.lookupTimer);
+    state.lookupTimer = setTimeout(async () => {
+        const res = await api("lookupPatient", { slug: CONFIG.TENANT.SLUG, token: state.token, query: inp.value });
+        if (!res.success || !Array.isArray(res.patients) || !res.patients.length || document.getElementById("wPatientId").value) {
+            warnEl.classList.add("hidden");
+            return;
+        }
+        state.phoneWarnMatches = res.patients;
+        warnEl.innerHTML = `<strong>Existing profile(s) on this mobile:</strong> ` +
+            res.patients.slice(0, 3).map((p, i) => `<button type="button" class="btn btn-soft btn-xs" style="margin:2px 0 2px 6px;" onclick="pickPatientProfile(state.phoneWarnMatches[${i}])">Link ${escapeHTML(p.name)} (${escapeHTML(p.uhid)})</button>`).join("");
+        warnEl.classList.remove("hidden");
+    }, 300);
+}
+
+function debouncedLookup() {
+    clearTimeout(state.lookupTimer);
+    const q = document.getElementById("ptSearchInput").value.trim();
+    const box = document.getElementById("ptLookupResults");
+    if (q.length < 3) { box.classList.add("hidden"); return; }
+    state.lookupTimer = setTimeout(async () => {
+        const res = await api("lookupPatient", { slug: CONFIG.TENANT.SLUG, token: state.token, query: q });
+        if (!res.success || !res.patients || !res.patients.length) {
+            box.innerHTML = `<div class="muted" style="padding:4px;">No existing patient — fill form to create new UHID.</div>`;
+            box.classList.remove("hidden"); return;
+        }
+        state.lookupPatients = res.patients;
+        box.innerHTML = state.lookupPatients.map((p, idx) => `<div class="lookup-row" onclick="pickPatientProfile(state.lookupPatients[${idx}])">
+            <div><strong>${escapeHTML(p.name)}</strong> (${escapeHTML(p.uhid)}) ${p.free_followup_eligible ? `<span class="badge b-green">Free Follow-Up</span>` : ""}</div>
+            <div class="muted">${escapeHTML(p.phone)}${p.drug_allergies ? " • Allergy Alert" : ""}</div>
+        </div>`).join("");
+        box.classList.remove("hidden");
+    }, 320);
+}
+
+function pickPatientProfile(p, switchToQueue = false) {
+    document.getElementById("wPatientId").value = p.id || "";
+    document.getElementById("wFollowupOfVisitId").value = "";
+    document.getElementById("wName").value = p.name || "";
+    document.getElementById("wFather").value = p.father_name || "";
+    document.getElementById("wPhone").value = p.phone || "";
+    document.getElementById("wAge").value = p.age || "";
+    if (document.getElementById("wAgeUnit")) document.getElementById("wAgeUnit").value = p.age_unit || "Yrs";
+    document.getElementById("wGender").value = p.gender || "M";
+    document.getElementById("wAddress").value = p.address || "";
+    document.getElementById("wAllergies").value = p.drug_allergies || "";
+    document.getElementById("wPurpose").value = p.free_followup_eligible ? "Follow-Up" : "Consultation";
+    document.getElementById("wRefSrc").value = "Old Patient / Recall";
+    document.getElementById("ptLookupResults").classList.add("hidden");
+    document.getElementById("dupPhoneBox").classList.add("hidden");
+    state.phoneWarnMatches = [];
+    state.selectedPatientFreeEligible = Boolean(p.free_followup_eligible);
+    state.manualFeeTouched = false;
+    const pill = document.getElementById("selectedUhidPill");
+    pill.textContent = `UHID: ${p.uhid}` + (p.free_followup_eligible ? ` • FREE FOLLOW-UP ELIGIBLE (Last paid ${formatDateLabel(p.last_paid_day)})` : "") + (p.drug_allergies ? ` • Allergy: ${p.drug_allergies}` : "");
+    pill.classList.remove("hidden");
+    document.getElementById("wDisc").value = 0;
+    document.getElementById("wPaidNow").value = 0;
+    if (p.free_followup_eligible && state.billProcedures.length === 0) {
+        document.getElementById("wFee").value = 0;
+        document.getElementById("wPayStatus").value = "Free";
+    } else {
+        document.getElementById("wPayStatus").value = "Paid";
+        recalcBillTotal();
+    }
+    togglePartialInput();
+    if (switchToQueue) {
+        switchTab("queue", true);
+        setMobileQueuePane("reg");
+        document.getElementById("wDoctor")?.focus();
+    }
+}
+
+function clearSelectedPatient() {
+    document.getElementById("wPatientId").value = "";
+    document.getElementById("wFollowupOfVisitId").value = "";
+    document.getElementById("ptSearchInput").value = "";
+    document.getElementById("ptLookupResults").classList.add("hidden");
+    document.getElementById("selectedUhidPill").classList.add("hidden");
+    document.getElementById("dupPhoneBox").classList.add("hidden");
+    state.phoneWarnMatches = [];
+    state.selectedPatientFreeEligible = false;
+    state.manualFeeTouched = false;
+    document.getElementById("walkinForm").reset();
+    document.getElementById("wAgeUnit").value = "Yrs";
+    document.getElementById("wPurpose").value = "Consultation";
+    document.getElementById("wRefSrc").value = "Walk-in";
+    document.getElementById("wPayMode").value = "Cash";
+    document.getElementById("wPrioReasonWrap").classList.add("hidden");
+    state.billProcedures = [];
+    state.currentIdemKey = makeIdempotencyKey();
+    syncWalkinDateMin(state.today || getTodayIST());
+    document.getElementById("wShift").value = getDefaultShiftIST(state.clinic);
+    document.getElementById("wConsent").checked = true;
+    document.getElementById("wAutoPrint").checked = localStorage.getItem(autoPrintStorageKey()) === "1";
+    document.getElementById("wDisc").value = 0;
+    document.getElementById("wPaidNow").value = 0;
+    document.getElementById("wPayStatus").value = "Paid";
+    togglePayModeUI();
+    onWalkinDeptChange(false);
+    togglePartialInput();
+}
+
+function applyVisitToState(visit, newVer, stats) {
+    if (newVer !== undefined && newVer !== null) state.knownVersion = newVer;
+    if (stats && typeof stats === "object" && state.targetDay === (state.today || getTodayIST())) state.stats = stats;
+    if (visit && visit.token_day === state.targetDay) {
+        const idx = state.tokens.findIndex((x) => x.id === visit.id);
+        if (idx >= 0) state.tokens[idx] = { ...state.tokens[idx], ...visit };
+        else state.tokens.push(visit);
+        if (visit.status === "in_consultation") {
+            state.tokens.forEach((t) => { if (t.id !== visit.id && t.doctor_id === visit.doctor_id && t.status === "in_consultation") t.status = "waiting"; });
+        }
+    }
+    const hIdx = state.histVisits.findIndex((x) => visit && x.id === visit.id);
+    if (hIdx >= 0) state.histVisits[hIdx] = { ...state.histVisits[hIdx], ...visit };
+    renderKpis();
+    renderQueueList();
+}
+
+async function submitWalkin(e) {
+    e.preventDefault();
+    if (state.inFlightAction) return;
+    const name = document.getElementById("wName").value.trim();
+    const phone = document.getElementById("wPhone").value.replace(/[^0-9]/g, "");
+    const age = document.getElementById("wAge").value.trim();
+    if (name.length < 2) { showToast("Patient name (min 2 chars) required.", "warn"); return; }
+    if (!/^\d{10}$/.test(phone)) { showToast("Valid 10-digit mobile number required.", "warn"); return; }
+    if (!age) { showToast("Patient age is required.", "warn"); return; }
+
+    if (!document.getElementById("wPatientId").value && state.phoneWarnMatches.length > 0) {
+        const existingNames = state.phoneWarnMatches.map((p) => `${p.name} (${p.uhid})`).join(", ");
+        const okNew = await showConfirmModal({
+            title: "Existing Mobile Number Found",
+            message: `Phone ${phone} is already registered to: ${existingNames}. Create a separate family/new profile anyway, or Cancel to link an existing UHID above?`,
+            confirmText: "Create Separate Profile",
+            cancelText: "Go Back & Link"
+        });
+        if (!okNew) return;
+    }
+
+    const billing = computeBillingAmounts();
+    const payMode = document.getElementById("wPayMode").value;
+    const payRef = document.getElementById("wPayRef").value.trim();
+    if (billing.disc > billing.fee) { showToast("Discount cannot exceed total fee.", "warn"); return; }
+    let paymentSplits = null;
+    if (payMode === "Split" && billing.net > 0) {
+        const sc = Math.max(Number(document.getElementById("wSplitCash").value || 0), 0);
+        const su = Math.max(Number(document.getElementById("wSplitUpi").value || 0), 0);
+        if (sc + su <= 0 || sc + su > billing.net) {
+            showToast(`Split Cash + UPI must be > ₹0 and <= Net ₹${billing.net}.`, "warn");
+            return;
+        }
+        paymentSplits = [];
+        if (sc > 0) paymentSplits.push({ mode: "Cash", amount: sc });
+        if (su > 0) paymentSplits.push({ mode: "UPI", amount: su, ref: payRef });
+    } else if (billing.status === "Partial") {
+        const rawPaidNow = Number(document.getElementById("wPaidNow").value || 0);
+        if (rawPaidNow <= 0 || rawPaidNow >= billing.net) {
+            showToast(`For Partial payment, enter Paid Now between ₹1 and ₹${Math.max(billing.net - 1, 0)}.`, "warn");
+            return;
+        }
+    }
+
+    state.inFlightAction = true;
+    const btn = document.getElementById("wSubmitBtn"); btn.disabled = true;
+    try {
+        const vitals = {};
+        document.querySelectorAll("#wIntakeGrid input[data-intake-key]").forEach((inp) => { if (inp.value.trim()) vitals[inp.dataset.intakeKey] = inp.value.trim(); });
+        const doc = state.doctors.find((d) => d.doctor_id === document.getElementById("wDoctor").value);
+        const procSum = state.billProcedures.reduce((a, b) => a + Number(b.price ?? 0), 0);
+        const consultPart = Math.max(billing.fee - procSum, 0);
+        const billingItems = [{ name: `OPD Consultation — ${doc ? doc.name : "Doctor"}`, price: consultPart }, ...state.billProcedures];
+
+        const res = await api("staffMutate", {
+            slug: CONFIG.TENANT.SLUG, token: state.token, action: "add_walkin",
+            payload: {
+                idempotency_key: state.currentIdemKey,
+                patient_id: document.getElementById("wPatientId").value || null,
+                followup_of_visit_id: document.getElementById("wFollowupOfVisitId").value || "",
+                is_followup: document.getElementById("wPurpose").value === "Follow-Up" || state.selectedPatientFreeEligible,
+                name, father_name: document.getElementById("wFather").value.trim(),
+                phone, age, age_unit: document.getElementById("wAgeUnit").value,
+                visit_purpose: document.getElementById("wPurpose").value,
+                referral_source: document.getElementById("wRefSrc").value,
+                gender: document.getElementById("wGender").value, address: document.getElementById("wAddress").value.trim(),
+                drug_allergies: document.getElementById("wAllergies").value.trim(), doctor_id: document.getElementById("wDoctor").value,
+                token_day: document.getElementById("wDate").value || getTodayIST(), shift_key: document.getElementById("wShift").value,
+                vitals_json: vitals, reception_remarks: document.getElementById("wRemarks").value.trim(),
+                fee: billing.fee, billing_items: billingItems, discount_amount: billing.disc,
+                discount_reason: billing.disc > 0 ? document.getElementById("wDiscReason").value : "",
+                payment_mode: payMode, payment_ref: payRef, payment_splits: paymentSplits,
+                payment_status: billing.status, paid_amount: billing.paid,
+                is_priority: document.getElementById("wPriority").checked,
+                priority_reason: document.getElementById("wPriority").checked ? document.getElementById("wPrioReason").value : "",
+                consent_given: document.getElementById("wConsent").checked
+            }
+        });
+        if (!res.success) { showToast(res.message || "Booking failed.", "error"); return; }
+        showToast(`Token ${res.visit.token_label} issued (UHID: ${res.visit.uhid})`);
+        if (document.getElementById("wAutoPrint").checked && res.visit) {
+            printCombinedTokenAndReceipt(res.visit, state.clinic, state.doctors.find((d)=>d.doctor_id===res.visit.doctor_id), state.departments.find((dp)=>dp.dept_id===res.visit.dept_id));
+        }
+        applyVisitToState(res.visit, res.queue_version, res.stats);
+        clearSelectedPatient();
+        if (staffPoller) staffPoller.poke();
+    } finally { state.inFlightAction = false; btn.disabled = false; }
+}
+
+function renderKpis() {
+    const s = state.stats || {};
+    document.getElementById("kpiRow").innerHTML = `
+        <div class="kpi"><div class="lbl">Waiting / Cabin</div><div class="val" style="color:var(--primary);">${s.waiting || 0} / ${s.in_consultation || 0}</div></div>
+        <div class="kpi"><div class="lbl">Completed</div><div class="val">${s.completed || 0}</div></div>
+        <div class="kpi"><div class="lbl">Online Req</div><div class="val" style="color:var(--amber);">${s.pending_online || 0}</div></div>
+        <div class="kpi"><div class="lbl">Net Collected</div><div class="val" style="color:var(--green);">₹${Number(s.net_collection || 0)}</div></div>
+        <div class="kpi"><div class="lbl">Balance Due</div><div class="val" style="color:var(--red);">₹${Number(s.balance_due_total || 0)}</div></div>
+        <div class="kpi"><div class="lbl">Cash / UPI / Card</div><div class="val" style="font-size:13.5px;margin-top:6px;">₹${Number(s.cash_total||0)} / ₹${Number(s.upi_total||0)} / ₹${Number(s.card_total||0)}</div></div>`;
+}
+
+function onQueueDayChange() { state.targetDay = document.getElementById("qDayPicker").value || getTodayIST(); pollDashboard(true); }
+
+function setQueueStatusFilter(st) {
+    state.qStatusFilter = st;
+    renderQueueList();
+}
+
+function viewOnlineRequests() {
+    setQueueStatusFilter("pending_online");
+}
+
+async function markVisitArrived(id) {
+    if (state.inFlightAction) return;
+    state.inFlightAction = true;
+    try {
+        const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "mark_arrived", payload: { visit_id: id, arrived: true } });
+        if (!res.success) showToast(res.message || "Failed.", "error");
+        else { showToast("Patient marked Arrived"); applyVisitToState(res.visit, res.queue_version); }
+    } finally { state.inFlightAction = false; }
+}
+
+function renderQueueList() {
+    const fDept = document.getElementById("qDeptFilter").value;
+    const fDoc = document.getElementById("qDocFilter").value;
+    const fShift = document.getElementById("qShiftFilter").value;
+    const fStatus = state.qStatusFilter || "active";
+    const qStr = (document.getElementById("qSearchInput").value || "").trim().toLowerCase();
+
+    const scoped = state.tokens.filter((v) => (!fDept || v.dept_id === fDept) && (!fDoc || v.doctor_id === fDoc) && (!fShift || v.shift_key === fShift));
+    const counts = {
+        active: scoped.filter((v) => ["waiting", "in_consultation", "skipped"].includes(v.status)).length,
+        in_consultation: scoped.filter((v) => v.status === "in_consultation").length,
+        pending_online: scoped.filter((v) => v.status === "pending_online").length,
+        skipped: scoped.filter((v) => v.status === "skipped").length,
+        due: scoped.filter((v) => v.status !== "cancelled" && Number(v.balance_due || 0) > 0).length,
+        arrived: scoped.filter((v) => ["waiting", "in_consultation"].includes(v.status) && v.arrived_at).length,
+        completed: scoped.filter((v) => v.status === "completed").length,
+        cancelled: scoped.filter((v) => v.status === "cancelled").length,
+        all: scoped.length
+    };
+    const pillDefs = [
+        { k: "active", lbl: `Active (${counts.active})` },
+        { k: "pending_online", lbl: `Online Req (${counts.pending_online})` },
+        { k: "skipped", lbl: `Skipped (${counts.skipped})` },
+        { k: "due", lbl: `Balance Due (${counts.due})` },
+        { k: "completed", lbl: `Done (${counts.completed})` },
+        { k: "all", lbl: `All (${counts.all})` }
+    ];
+    document.getElementById("queueStatusPills").innerHTML = pillDefs.map((p) =>
+        `<button type="button" role="tab" aria-selected="${fStatus === p.k}" class="pill ${fStatus === p.k ? "active" : ""}" onclick="setQueueStatusFilter('${p.k}')">${escapeHTML(p.lbl)}</button>`
+    ).join("");
+
+    // Shift status banner for selected doctor or clinic
+    const shBanner = document.getElementById("queueShiftBanner");
+    const activeShift = fShift || getDefaultShiftIST(state.clinic);
+    const matchingShifts = state.shifts.filter((s) => (!fDoc || s.doctor_id === fDoc) && s.shift_key === activeShift && (s.is_paused || Number(s.delay_mins || 0) > 0));
+    if (matchingShifts.length) {
+        shBanner.innerHTML = matchingShifts.map((s) => {
+            const dn = (state.doctors.find((d) => d.doctor_id === s.doctor_id) || {}).name || s.doctor_id;
+            return `${escapeHTML(dn)} (${escapeHTML(s.shift_key)}): ${s.is_paused ? "PAUSED" : ""} ${s.delay_mins ? `+${s.delay_mins}m delay` : ""}`;
+        }).join(" &nbsp;|&nbsp; ");
+        shBanner.classList.remove("hidden");
+    } else {
+        shBanner.classList.add("hidden");
+    }
+
+    const onlineReqCount = state.tokens.filter((v) => v.status === "pending_online").length;
+    const futureOnline = Number((state.stats && state.stats.pending_online_future) || 0);
+    const onlineAlertEl = document.getElementById("onlineReqAlert");
+    if ((onlineReqCount > 0 && fStatus !== "pending_online") || (futureOnline > 0 && state.targetDay === (state.today || getTodayIST()))) {
+        onlineAlertEl.innerHTML = `<span>${onlineReqCount > 0 ? `<strong>${onlineReqCount} Online Request(s)</strong> for ${escapeHTML(formatDateLabel(state.targetDay))}` : ""}${onlineReqCount > 0 && futureOnline > 0 ? " &nbsp;•&nbsp; " : ""}${futureOnline > 0 ? `<strong>${futureOnline} Advance Online Booking(s)</strong> for upcoming days` : ""}</span><div class="flex-row">${onlineReqCount > 0 ? `<button type="button" class="btn btn-amber btn-xs" onclick="viewOnlineRequests()">Review Today</button>` : ""}${futureOnline > 0 ? `<button type="button" class="btn btn-soft btn-xs" onclick="document.getElementById('qDayPicker').value=addDaysYMD(state.today||getTodayIST(),1);onQueueDayChange();">Check Tomorrow</button>` : ""}</div>`;
+        onlineAlertEl.classList.remove("hidden");
+    } else {
+        onlineAlertEl.classList.add("hidden");
+    }
+
+    const list = scoped.filter((v) => {
+        if (qStr) {
+            const hay = `${v.name || ""} ${v.phone || ""} ${v.uhid || ""} ${v.token_label || ""} ${v.booking_ref || ""}`.toLowerCase();
+            if (!hay.includes(qStr)) return false;
+        }
+        if (fStatus === "active") return ["waiting", "in_consultation", "skipped"].includes(v.status);
+        if (fStatus === "due") return v.status !== "cancelled" && Number(v.balance_due || 0) > 0;
+        return fStatus === "all" || v.status === fStatus;
+    });
+    document.getElementById("queueList").innerHTML = list.map((v) => {
+        const dept = state.departments.find((dp) => dp.dept_id === v.dept_id);
+        const stColor = v.status === "in_consultation" ? "b-green" : v.status === "pending_online" ? "b-amber" : v.status === "completed" ? "b-blue" : v.status === "skipped" ? "b-slate" : "b-red";
+        const ageTxt = v.age ? `${v.age}${v.age_unit && !/[A-Za-z]/.test(String(v.age)) ? " " + v.age_unit : ""}` : "-";
+        const hasAllergy = v.drug_allergies && !/^nkda$/i.test(String(v.drug_allergies).trim());
+        const isCanTransfer = v.status !== "completed" && v.status !== "cancelled" && state.doctors.filter((d) => d.is_active !== false).length > 1;
+        const canRefund = Number(v.paid_amount || 0) > Number(v.refund_amount || 0);
+        return `<div class="q-item ${v.status === "in_consultation" ? "active-call" : ""}">
+            <div class="flex-between" style="align-items:flex-start;">
+                <div>
+                    <span style="font-size:17px;font-weight:800;color:var(--primary);margin-right:6px;font-variant-numeric:tabular-nums;">${escapeHTML(v.token_label || ("#" + v.token_no))}</span>
+                    <strong>${escapeHTML(v.name)}</strong> <span class="muted">(${escapeHTML(ageTxt)}/${escapeHTML(v.gender||"-")}) • ${escapeHTML(v.uhid||"")}</span>
+                    ${v.is_priority ? `<span class="badge b-red">${escapeHTML(v.priority_reason || "PRIORITY")}</span>` : ""}
+                    ${v.arrived_at && v.status === "waiting" ? `<span class="badge b-green">ARRIVED</span>` : ""}
+                    ${hasAllergy ? `<span class="badge b-red">Allergy Alert</span>` : ""}
+                    ${Number(v.balance_due||0) > 0 ? `<span class="badge b-amber">Bal ₹${Number(v.balance_due)}</span>` : ""}
+                    ${v.advised_procedures ? `<span class="badge b-blue">Proc: ${escapeHTML(v.advised_procedures)}</span>` : ""}
+                    <div class="muted mt-6">${escapeHTML(v.doctor_name)} ${dept ? "• " + escapeHTML(dept.name) : ""} • ${escapeHTML(v.shift_key)} • ${escapeHTML(v.phone)} • Paid ₹${Number(v.paid_amount||0)}/${Number(v.fee||0)} (${escapeHTML(v.payment_mode)})</div>
+                </div>
+                <span class="badge ${stColor}">${escapeHTML(v.status.replace("_"," ").toUpperCase())}</span>
+            </div>
+            <div class="q-actions">
+                <div class="q-actions-group">
+                    ${v.status === "pending_online" ? `<button type="button" class="btn btn-green btn-xs" onclick="openApproveOnlineModal('${escapeJsAttr(v.id)}')">Approve &amp; Collect</button>` : ""}
+                    ${(v.status === "waiting" || v.status === "skipped") ? `<button type="button" class="btn btn-dark btn-xs" onclick="setVisitStatus('${escapeJsAttr(v.id)}','in_consultation')">Call In</button>` : ""}
+                    ${v.status === "waiting" && !v.arrived_at ? `<button type="button" class="btn btn-soft btn-xs" onclick="markVisitArrived('${escapeJsAttr(v.id)}')">Arrived</button>` : ""}
+                    ${v.status === "in_consultation" ? `<button type="button" class="btn btn-green btn-xs" onclick="setVisitStatus('${escapeJsAttr(v.id)}','completed')">Done</button>` : ""}
+                    ${Number(v.balance_due||0) > 0 ? `<button type="button" class="btn btn-amber btn-xs" onclick="openCollectBalModal('${escapeJsAttr(v.id)}',${Number(v.balance_due)},'${escapeJsAttr(v.payment_mode === "Split" ? "Cash" : (v.payment_mode || "Cash"))}')">Collect ₹${Number(v.balance_due)}</button>` : ""}
+                </div>
+                <div class="q-actions-group">
+                    <button type="button" class="btn btn-soft btn-xs" onclick="printCombinedSlipById('${escapeJsAttr(v.id)}')">Slip + Receipt</button>
+                    <details class="more-menu">
+                        <summary>More ▾</summary>
+                        <div class="more-popover">
+                            <button type="button" onclick="openEditVisitModal('${escapeJsAttr(v.id)}')">Edit / Add Procedure</button>
+                            ${(v.status === "waiting" || v.status === "in_consultation") ? `<button type="button" onclick="setVisitStatus('${escapeJsAttr(v.id)}','skipped')">Skip Token</button>` : ""}
+                            ${isCanTransfer ? `<button type="button" onclick="openTransferModal('${escapeJsAttr(v.id)}')">Transfer Doctor</button>` : ""}
+                            <button type="button" onclick="printSlipById('${escapeJsAttr(v.id)}')">Token Slip Only</button>
+                            <button type="button" onclick="printReceiptById('${escapeJsAttr(v.id)}')">A4 Fee Receipt</button>
+                            <button type="button" onclick="printRxById('${escapeJsAttr(v.id)}')">Print Rx</button>
+                            <button type="button" onclick="waTokenById('${escapeJsAttr(v.id)}')">WhatsApp Token</button>
+                            ${canRefund ? `<button type="button" onclick="openRefundModal('${escapeJsAttr(v.id)}',${Number(v.paid_amount) - Number(v.refund_amount || 0)})">Issue Refund</button>` : ""}
+                            ${v.status !== "completed" && v.status !== "cancelled" ? `<button type="button" style="color:var(--red);" onclick="setVisitStatus('${escapeJsAttr(v.id)}','cancelled')">Cancel Visit</button>` : ""}
+                        </div>
+                    </details>
+                </div>
+            </div>
+        </div>`;
+    }).join("") || `<div class="muted" style="text-align:center;padding:28px;">No visits match this filter for ${escapeHTML(formatDateLabel(state.targetDay))}.</div>`;
+}
+
+function findVisit(id) { return state.tokens.find((x) => x.id === id) || state.histVisits.find((x) => x.id === id); }
+function printSlipById(id) { const v = findVisit(id); if (v) printThermalTokenSlip(v, state.clinic, state.doctors.find((d) => d.doctor_id === v.doctor_id), state.departments.find((dp) => dp.dept_id === v.dept_id)); }
+function printCombinedSlipById(id) { const v = findVisit(id); if (v) printCombinedTokenAndReceipt(v, state.clinic, state.doctors.find((d) => d.doctor_id === v.doctor_id), state.departments.find((dp) => dp.dept_id === v.dept_id)); }
+function printReceiptById(id) { const v = findVisit(id); if (v) printFeeReceipt(v, state.clinic, state.doctors.find((d) => d.doctor_id === v.doctor_id)); }
+function printRxById(id) { const v = findVisit(id); if (v) printPrescriptionLetterhead(v, state.clinic, state.doctors.find((d) => d.doctor_id === v.doctor_id), state.departments.find((dp) => dp.dept_id === v.dept_id)); }
+function waTokenById(id) { const v = findVisit(id); if (v) sendWhatsAppToken(v, state.clinic); }
+
+function openApproveOnlineModal(id) {
+    const v = findVisit(id); if (!v) return;
+    document.getElementById("aoVisitId").value = v.id;
+    document.getElementById("aoPatientInfo").textContent = `${v.name} (${v.phone}) • ${v.doctor_name} • ${formatDateLabel(v.token_day)} (${v.shift_key})`;
+    document.getElementById("aoFee").value = Number(v.fee ?? 0);
+    document.getElementById("aoDisc").value = 0;
+    document.getElementById("aoPayStatus").value = Number(v.fee ?? 0) === 0 ? "Free" : "Paid";
+    document.getElementById("aoPayMode").value = v.payment_mode || "Cash";
+    document.getElementById("aoPaidNow").value = 0;
+    syncApproveModalAmounts();
+    document.getElementById("approveOnlineModal").classList.remove("hidden");
+}
+function syncApproveModalAmounts() {
+    const fee = Math.max(Number(document.getElementById("aoFee").value || 0), 0);
+    const disc = Math.max(Number(document.getElementById("aoDisc").value || 0), 0);
+    const net = Math.max(fee - disc, 0);
+    const st = document.getElementById("aoPayStatus").value;
+    document.getElementById("aoPaidWrap").classList.toggle("hidden", st !== "Partial");
+    let paid = 0, bal = 0;
+    if (st === "Free") { paid = 0; bal = 0; }
+    else if (st === "Pending") { paid = 0; bal = net; }
+    else if (st === "Partial") { paid = Math.min(Math.max(Number(document.getElementById("aoPaidNow").value || 0), 0), net); bal = Math.max(net - paid, 0); }
+    else { paid = net; bal = 0; }
+    document.getElementById("aoPreview").textContent = `Net: ₹${net} • Collect Now: ₹${paid} • Balance Due: ₹${bal}`;
+}
+async function submitApproveOnline() {
+    if (state.inFlightAction) return;
+    const fee = Math.max(Number(document.getElementById("aoFee").value || 0), 0);
+    const disc = Math.max(Number(document.getElementById("aoDisc").value || 0), 0);
+    if (disc > fee) { showToast("Discount cannot exceed fee.", "warn"); return; }
+    const net = Math.max(fee - disc, 0);
+    const st = document.getElementById("aoPayStatus").value;
+    const paidNow = st === "Partial" ? Number(document.getElementById("aoPaidNow").value || 0) : 0;
+    if (st === "Partial" && (paidNow <= 0 || paidNow >= net)) { showToast("Enter a partial payment strictly between ₹1 and net fee.", "warn"); return; }
+
+    state.inFlightAction = true;
+    const btn = document.getElementById("aoSubmitBtn"); btn.disabled = true;
+    try {
+        const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "approve_online", payload: {
+            visit_id: document.getElementById("aoVisitId").value,
+            fee, discount_amount: disc,
+            payment_status: st,
+            payment_mode: document.getElementById("aoPayMode").value,
+            paid_amount: paidNow
+        }});
+        showToast(res.success ? `Approved as ${res.visit.token_label}` : res.message, res.success ? "success" : "error");
+        if (res.success) {
+            closeModal("approveOnlineModal");
+            applyVisitToState(res.visit, res.queue_version, res.stats);
+            if (document.getElementById("wAutoPrint").checked && res.visit) {
+                printThermalTokenSlip(res.visit, state.clinic, state.doctors.find((d)=>d.doctor_id===res.visit.doctor_id), state.departments.find((dp)=>dp.dept_id===res.visit.dept_id));
+            }
+            if (staffPoller) staffPoller.poke();
+        }
+    } finally { state.inFlightAction = false; btn.disabled = false; }
+}
+
+async function setVisitStatus(id, status) {
+    if (state.inFlightAction) return;
+    if (status === "cancelled") {
+        const ok = await showConfirmModal({
+            title: "Cancel Patient Visit",
+            message: "Cancel this patient's visit/token and clear unpaid balance due? This cannot be undone.",
+            confirmText: "Cancel Visit",
+            danger: true
+        });
+        if (!ok) return;
+    }
+    state.inFlightAction = true;
+    try {
+        const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "set_status", payload: { visit_id: id, status } });
+        if (!res.success) showToast(res.message || "Failed.", "error");
+        else { applyVisitToState(res.visit, res.queue_version, res.stats); if (staffPoller) staffPoller.poke(); }
+    } finally { state.inFlightAction = false; }
+}
+
+function openCollectBalModal(id, due, mode) {
+    document.getElementById("cbVisitId").value = id;
+    document.getElementById("cbMaxAmt").value = Number(due || 0);
+    document.getElementById("cbMaxHint").textContent = `(Max ₹${Number(due || 0)})`;
+    const amtEl = document.getElementById("cbAmt");
+    amtEl.max = Number(due || 0);
+    amtEl.value = Number(due || 0);
+    document.getElementById("cbMode").value = mode || "Cash";
+    document.getElementById("collectBalModal").classList.remove("hidden");
+}
+async function submitCollectBalance() {
+    if (state.inFlightAction) return;
+    const amt = Number(document.getElementById("cbAmt").value || 0);
+    const due = Number(document.getElementById("cbMaxAmt").value || 0);
+    if (!Number.isFinite(amt) || amt <= 0) { showToast("Enter a valid positive amount.", "warn"); return; }
+    if (amt > due) { showToast(`Amount cannot exceed balance due (₹${due}).`, "warn"); return; }
+    state.inFlightAction = true;
+    const btn = document.getElementById("cbSubmitBtn"); btn.disabled = true;
+    try {
+        const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "collect_balance", payload: {
+            visit_id: document.getElementById("cbVisitId").value,
+            amount: amt,
+            payment_mode: document.getElementById("cbMode").value
+        }});
+        showToast(res.success ? "Balance collected!" : res.message, res.success ? "success" : "error");
+        if (res.success) { closeModal("collectBalModal"); applyVisitToState(res.visit, res.queue_version, res.stats); if (staffPoller) staffPoller.poke(); }
+    } finally { state.inFlightAction = false; btn.disabled = false; }
+}
+
+function openTransferModal(id) {
+    const v = findVisit(id);
+    const activeDocs = state.doctors.filter((d) => d.is_active !== false && (!v || d.doctor_id !== v.doctor_id));
+    if (!activeDocs.length) { showToast("No other active doctor available for transfer.", "warn"); return; }
+    document.getElementById("trDoctor").innerHTML = activeDocs.map((d) => `<option value="${escapeHTML(d.doctor_id)}">${escapeHTML(d.name)}</option>`).join("");
+    document.getElementById("trVisitId").value = id;
+    document.getElementById("trReason").value = "";
+    document.getElementById("transferModal").classList.remove("hidden");
+}
+async function submitTransfer() {
+    if (state.inFlightAction) return;
+    state.inFlightAction = true;
+    const btn = document.getElementById("trSubmitBtn"); btn.disabled = true;
+    try {
+        const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "transfer_visit", payload: { visit_id: document.getElementById("trVisitId").value, target_doctor_id: document.getElementById("trDoctor").value, reason: document.getElementById("trReason").value.trim() } });
+        showToast(res.success ? `Transferred to ${res.visit.doctor_name} (${res.visit.token_label})` : res.message, res.success ? "success" : "error");
+        if (res.success) { closeModal("transferModal"); applyVisitToState(res.visit, res.queue_version, res.stats); if (staffPoller) staffPoller.poke(); }
+    } finally { state.inFlightAction = false; btn.disabled = false; }
+}
+
+async function toggleShiftPause() {
+    if (state.inFlightAction) return;
+    const activeDocs = state.doctors.filter((d) => d.is_active !== false);
+    const selectedDoc = document.getElementById("qDocFilter").value;
+    if (!selectedDoc && activeDocs.length > 1) {
+        showToast("Select a specific doctor in the Doctor filter dropdown before pausing/resuming a shift.", "warn");
+        return;
+    }
+    const docId = selectedDoc || (activeDocs[0] && activeDocs[0].doctor_id) || "doc_1";
+    const shiftKey = document.getElementById("qShiftFilter").value || getDefaultShiftIST(state.clinic);
+    const cur = state.shifts.find((s) => s.doctor_id === docId && s.shift_key === shiftKey) || {};
+    state.inFlightAction = true;
+    const btn = document.getElementById("pauseShiftBtn"); btn.disabled = true;
+    try {
+        const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "update_shift", payload: { doctor_id: docId, shift_key: shiftKey, is_paused: !cur.is_paused } });
+        if (!res.success) { showToast(res.message || "Failed to update shift.", "error"); return; }
+        showToast(cur.is_paused ? `${shiftKey} shift resumed` : `${shiftKey} shift paused`);
+        pollDashboard(true);
+    } finally { state.inFlightAction = false; btn.disabled = false; }
+}
+
+async function setShiftDelay() {
+    if (state.inFlightAction) return;
+    const activeDocs = state.doctors.filter((d) => d.is_active !== false);
+    const selectedDoc = document.getElementById("qDocFilter").value;
+    if (!selectedDoc && activeDocs.length > 1) {
+        showToast("Select a specific doctor in the filter dropdown first.", "warn");
+        return;
+    }
+    const docId = selectedDoc || (activeDocs[0] && activeDocs[0].doctor_id) || "doc_1";
+    const shiftKey = document.getElementById("qShiftFilter").value || getDefaultShiftIST(state.clinic);
+    const cur = state.shifts.find((s) => s.doctor_id === docId && s.shift_key === shiftKey) || {};
+    const val = await showPromptModal({
+        title: "Broadcast OPD Shift Delay",
+        message: `Enter current delay in minutes for ${shiftKey} shift (0 clears delay).`,
+        label: "Delay (Minutes, 0 to clear)",
+        inputType: "number",
+        defaultValue: String(cur.delay_mins || 15),
+        min: 0,
+        max: 240,
+        step: 5,
+        required: true,
+        confirmText: "Update Wait Time"
+    });
+    if (val === null) return;
+    const mins = Math.max(Math.round(Number(val || 0)), 0);
+    state.inFlightAction = true;
+    try {
+        const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "update_shift", payload: { doctor_id: docId, shift_key: shiftKey, delay_mins: mins } });
+        showToast(res.success ? `Shift delay updated to ${mins} min` : (res.message || "Failed"), res.success ? "success" : "error");
+        if (res.success) pollDashboard(true);
+    } finally { state.inFlightAction = false; }
+}
+
+function openRefundModal(id, maxAmt) {
+    document.getElementById("rfVisitId").value = id;
+    document.getElementById("rfMaxAmt").value = Number(maxAmt || 0);
+    document.getElementById("rfMaxHint").textContent = `(Max ₹${Number(maxAmt || 0)})`;
+    const amtEl = document.getElementById("rfAmt");
+    amtEl.max = Number(maxAmt || 0);
+    amtEl.value = Number(maxAmt || 0);
+    document.getElementById("rfReason").value = "";
+    document.getElementById("refundModal").classList.remove("hidden");
+}
+async function submitRefund() {
+    if (state.inFlightAction) return;
+    const amt = Number(document.getElementById("rfAmt").value || 0);
+    const maxAmt = Number(document.getElementById("rfMaxAmt").value || 0);
+    const reason = document.getElementById("rfReason").value.trim();
+    if (!Number.isFinite(amt) || amt <= 0) { showToast("Enter a valid refund amount.", "warn"); return; }
+    if (amt > maxAmt) { showToast(`Refund cannot exceed paid amount (₹${maxAmt}).`, "warn"); return; }
+    if (reason.length < 3) { showToast("Mandatory reason (min 3 chars) is required.", "warn"); return; }
+
+    state.inFlightAction = true;
+    const btn = document.getElementById("rfSubmitBtn"); btn.disabled = true;
+    try {
+        const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "refund_visit", payload: { visit_id: document.getElementById("rfVisitId").value, refund_amount: amt, refund_reason: reason } });
+        showToast(res.success ? "Refund logged." : res.message, res.success ? "success" : "error");
+        if (res.success) { closeModal("refundModal"); applyVisitToState(res.visit, res.queue_version, res.stats); if (staffPoller) staffPoller.poke(); }
+    } finally { state.inFlightAction = false; btn.disabled = false; }
+}
+
+function setFuBucket(bucket, btn) {
+    state.fuBucket = bucket;
+    document.querySelectorAll("#fuBucketPills .pill").forEach((b) => b.classList.toggle("active", b === btn));
+    const today = state.today || getTodayIST();
+    if (bucket === "overdue") {
+        document.getElementById("fuFrom").value = addDaysYMD(today, -60);
+        document.getElementById("fuTo").value = addDaysYMD(today, -1);
+    } else if (bucket === "today") {
+        document.getElementById("fuFrom").value = today;
+        document.getElementById("fuTo").value = today;
+    } else if (bucket === "next7") {
+        document.getElementById("fuFrom").value = today;
+        document.getElementById("fuTo").value = addDaysYMD(today, 7);
+    } else {
+        document.getElementById("fuFrom").value = addDaysYMD(today, -15);
+        document.getElementById("fuTo").value = addDaysYMD(today, 30);
+    }
+    loadFollowups();
+}
+
+async function markFollowupStatus(visitId, fuStatus, waIdx = null) {
+    if (waIdx !== null && state.followups[waIdx]) {
+        sendWhatsAppFollowup(state.followups[waIdx], state.clinic);
+    }
+    const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "update_followup_status", payload: { visit_id: visitId, followup_status: fuStatus } });
+    if (res.success) {
+        showToast(`Follow-up updated: ${fuStatus}`);
+        loadFollowups();
+        pollDashboard(true);
+    } else showToast(res.message || "Failed.", "error");
+}
+
+async function bookWalkinFromFollowup(idx) {
+    const f = state.followups[idx];
+    if (!f) return;
+    pickPatientProfile({ id: f.patient_id, uhid: f.uhid, name: f.name, phone: f.phone, age: f.age, age_unit: f.age_unit, gender: f.gender, free_followup_eligible: true }, true);
+    document.getElementById("wFollowupOfVisitId").value = f.id;
+    if (f.doctor_id) {
+        document.getElementById("wDoctor").value = f.doctor_id;
+        onWalkinDoctorChange();
+    }
+}
+
+async function loadFollowups() {
+    const docId = document.getElementById("fuDocFilter")?.value || "";
+    const res = await api("getFollowups", { slug: CONFIG.TENANT.SLUG, token: state.token, from_date: document.getElementById("fuFrom").value, to_date: document.getElementById("fuTo").value, doctor_id: docId });
+    if (!res.success) {
+        if (res.auth_error) { logoutStaff(); return; }
+        showToast(res.message || "Failed to load follow-ups.", "error");
+        return;
+    }
+    const today = state.today || getTodayIST();
+    state.followups = res.followups || [];
+    document.getElementById("fuTbody").innerHTML = state.followups.map((f, idx) => {
+        const overdue = (compareYMD(f.recall_due_date, today) ?? 0) < 0;
+        const fSt = f.followup_status || "open";
+        return `<tr>
+            <td><span class="badge ${overdue ? "b-red" : "b-green"}">${escapeHTML(formatDateLabel(f.recall_due_date))}</span><div class="muted mt-4">${escapeHTML(fSt.toUpperCase())}${f.followup_reminded_at ? " • " + escapeHTML(formatDateTimeIST(f.followup_reminded_at)) : ""}</div></td>
+            <td><strong>${escapeHTML(f.name)}</strong><br><span class="muted">${escapeHTML(f.uhid||"")}</span></td>
+            <td>${escapeHTML(f.phone)}</td>
+            <td>${escapeHTML(f.doctor_name)}</td>
+            <td>${escapeHTML(f.diagnosis||"-")}</td>
+            <td>
+                <div class="flex-row">
+                    <button type="button" class="btn btn-green btn-xs" onclick="markFollowupStatus('${escapeJsAttr(f.id)}','reminded',${idx})">WA + Reminded</button>
+                    <button type="button" class="btn btn-dark btn-xs" onclick="bookWalkinFromFollowup(${idx})">+ Walk-In</button>
+                    <button type="button" class="btn btn-soft btn-xs" onclick="markFollowupStatus('${escapeJsAttr(f.id)}','declined')">Decline</button>
+                </div>
+            </td>
+        </tr>`;
+    }).join("") || `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">No follow-ups due in this window.</td></tr>`;
+}
+
+function setHistoryPreset(preset) {
+    const today = state.today || getTodayIST();
+    let f = today, t = today;
+    if (preset === "yesterday") { f = addDaysYMD(today, -1); t = f; }
+    else if (preset === "7d") { f = addDaysYMD(today, -6); }
+    else if (preset === "month") { f = today.slice(0, 7) + "-01"; }
+    document.getElementById("hFrom").value = f;
+    document.getElementById("hTo").value = t;
+    state.histOffset = 0;
+    loadHistory();
+}
+
+async function loadHistory() {
+    const deptId = document.getElementById("hDept")?.value || "";
+    const payStatus = document.getElementById("hPayStatus")?.value || "";
+    const res = await api("getVisitHistory", { slug: CONFIG.TENANT.SLUG, token: state.token, from_date: document.getElementById("hFrom").value, to_date: document.getElementById("hTo").value, search: document.getElementById("hSearch").value.trim(), dept_id: deptId, doctor_id: document.getElementById("hDoc").value, pay_status: payStatus, limit: state.histLimit, offset: state.histOffset });
+    if (!res.success) {
+        if (res.auth_error) { logoutStaff(); return; }
+        showToast(res.message || "Failed to load visit history.", "error");
+        return;
+    }
+    state.histVisits = res.visits || []; state.histEod = res.eod_summary || {}; state.histByDoc = res.by_doctor || []; state.histByStaff = res.by_staff_shift || [];
+    const e = state.histEod || {};
+    document.getElementById("eodKpiRow").innerHTML = `
+        <div class="kpi"><div class="lbl">Visits</div><div class="val">${e.total_visits||0}</div></div>
+        <div class="kpi"><div class="lbl">Cash</div><div class="val">₹${Number(e.cash_total||0)}</div></div>
+        <div class="kpi"><div class="lbl">UPI</div><div class="val">₹${Number(e.upi_total||0)}</div></div>
+        <div class="kpi"><div class="lbl">Card</div><div class="val">₹${Number(e.card_total||0)}</div></div>
+        <div class="kpi"><div class="lbl">Net Collection</div><div class="val" style="color:var(--green);">₹${Number(e.net_collection||0)}</div></div>
+        <div class="kpi"><div class="lbl">Balance Due</div><div class="val" style="color:var(--red);">₹${Number(e.pending_fee||0)}</div></div>`;
+    document.getElementById("eodStaffBreakdown").innerHTML = `<strong>Per-Receptionist Shift Drawer Handover (Collection Date):</strong> ` +
+        (state.histByStaff.length ? state.histByStaff.map((s) => `${escapeHTML(s.staff)} (${escapeHTML(s.shift_key)}): Cash ₹${s.cash} • UPI ₹${s.upi} • Card ₹${s.card} (<strong>Net ₹${s.net}</strong>)`).join(" &nbsp;|&nbsp; ") : "None");
+    document.getElementById("histTbody").innerHTML = state.histVisits.map((v) => `<tr>
+        <td>${escapeHTML(formatDateLabel(v.token_day))}<br><strong>${escapeHTML(v.token_label||("#"+v.token_no))}</strong></td>
+        <td><strong>${escapeHTML(v.name)}</strong><br><span class="muted">${escapeHTML(v.uhid||"")} • ${escapeHTML(v.phone)}</span></td>
+        <td>${escapeHTML(v.doctor_name)}<br><span class="muted">By: ${escapeHTML(v.created_by||"-")}</span></td>
+        <td><span class="badge b-slate">${escapeHTML(v.status)}</span></td>
+        <td>₹${Number(v.paid_amount||0)}${Number(v.refund_amount||0) > 0 ? `<br><span class="muted">Ref -₹${Number(v.refund_amount)}</span>` : ""} / Bal ₹${Number(v.balance_due||0)}</td>
+        <td>
+            <div class="flex-row">
+                ${Number(v.balance_due||0) > 0 ? `<button type="button" class="btn btn-amber btn-xs" onclick="openCollectBalModal('${escapeJsAttr(v.id)}',${Number(v.balance_due)},'${escapeJsAttr(v.payment_mode === "Split" ? "Cash" : (v.payment_mode || "Cash"))}')">Collect</button>` : ""}
+                <button type="button" class="btn btn-soft btn-xs" onclick="printReceiptById('${escapeJsAttr(v.id)}')">Receipt</button>
+                <button type="button" class="btn btn-soft btn-xs" onclick="printRxById('${escapeJsAttr(v.id)}')">Rx</button>
+                ${Number(v.paid_amount||0) > Number(v.refund_amount||0) ? `<button type="button" class="btn btn-outline-red btn-xs" onclick="openRefundModal('${escapeJsAttr(v.id)}',${Number(v.paid_amount)-Number(v.refund_amount||0)})">Refund</button>` : ""}
+            </div>
+        </td>
+    </tr>`).join("") || `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">No records.</td></tr>`;
+    const total = res.total || 0;
+    document.getElementById("histPageInfo").textContent = `Showing ${total ? state.histOffset + 1 : 0}-${Math.min(state.histOffset + state.histLimit, total)} of ${total}`;
+    document.getElementById("hPrevBtn").disabled = state.histOffset <= 0;
+    document.getElementById("hNextBtn").disabled = state.histOffset + state.histLimit >= total;
+}
+function changeHistPage(dir) { state.histOffset = Math.max(0, state.histOffset + dir * state.histLimit); loadHistory(); }
+function printCurrentEod() { printEodCashReport(state.histEod, state.histByDoc, state.histByStaff, state.clinic, document.getElementById("hFrom").value, document.getElementById("hTo").value); }
+async function exportCurrentCsv() {
+    const btn = document.getElementById("csvExportBtn");
+    btn.disabled = true;
+    try {
+        const all = [];
+        let offset = 0;
+        const pageSize = 200;
+        const from = document.getElementById("hFrom").value;
+        const to = document.getElementById("hTo").value;
+        const search = document.getElementById("hSearch").value.trim();
+        const deptId = document.getElementById("hDept")?.value || "";
+        const docId = document.getElementById("hDoc").value;
+        const payStatus = document.getElementById("hPayStatus")?.value || "";
+        while (offset < 2000) {
+            const res = await api("getVisitHistory", { slug: CONFIG.TENANT.SLUG, token: state.token, from_date: from, to_date: to, search, dept_id: deptId, doctor_id: docId, pay_status: payStatus, limit: pageSize, offset });
+            if (!res.success) { showToast(res.message || "Export failed.", "error"); return; }
+            const rows = res.visits || [];
+            all.push(...rows);
+            offset += rows.length;
+            if (rows.length < pageSize || all.length >= (res.total || 0)) break;
+        }
+        exportVisitsToCsv(all, state.clinic, `${(state.clinic && state.clinic.slug) || "clinicos"}_${from}_to_${to}.csv`);
+        showToast(`Exported ${all.length} visit record(s) to CSV.`);
+    } finally { btn.disabled = false; }
+}
+
+function switchAdminSubTab(sub, btn) {
+    document.querySelectorAll("#adminSubTabs .pill").forEach((b) => b.classList.toggle("active", b === btn));
+    ["staff", "clinic", "masters", "formulary"].forEach((s) => document.getElementById("adminSub-" + s).classList.toggle("hidden", s !== sub));
+    if (sub === "formulary") loadFormularyAdmin();
+}
+
+async function loadAdminConsole() {
+    if (!state.clinic) return;
+    const c = state.clinic;
+    document.getElementById("sName").value = c.name || ""; document.getElementById("sTagline").value = c.tagline || "";
+    document.getElementById("sPhone").value = c.phone || ""; document.getElementById("sGst").value = c.gst_number || "";
+    document.getElementById("sCity").value = c.city || "";
+    document.getElementById("sState").innerHTML = buildSelectOptions(INDIAN_STATES, c.state || "", "-- Select State --");
+    document.getElementById("sAddress").value = c.address || ""; document.getElementById("sFee").value = c.consultation_fee ?? 300;
+    document.getElementById("sFuDays").value = c.free_followup_days ?? 0;
+    document.getElementById("sAvgMins").value = c.avg_consult_mins ?? 8;
+    document.getElementById("sTheme").value = c.theme || "ocean"; document.getElementById("sRxMode").value = c.rx_header_mode || "full";
+    document.getElementById("sRxMm").value = c.rx_header_mm ?? 42;
+    document.getElementById("sShiftCutoff").value = (c.shift_cutoff_hour ?? (c.billing_config && c.billing_config.shift_cutoff_hour)) ?? 15;
+    document.getElementById("sFuMaxFree").value = (c.followup_rules && c.followup_rules.free_visits_limit) || 1;
+    document.getElementById("sFuExclProc").checked = Boolean(c.followup_rules && c.followup_rules.exclude_procedures);
+    document.getElementById("sTimings").value = c.timings || ""; document.getElementById("sOnline").checked = c.allow_online_booking !== false;
+    document.getElementById("sTvHide").checked = Boolean(c.tv_hide_names);
+    document.getElementById("sRxFooter").value = c.rx_footer_note || "";
+    const closedWd = Array.isArray(c.closed_weekdays) ? c.closed_weekdays.map(String) : [];
+    document.querySelectorAll('input[name="closedWd"]').forEach((cb) => { cb.checked = closedWd.includes(cb.value); });
+    renderSubscriptionAdminCard();
+
+    document.getElementById("dcDept").innerHTML = state.departments.map((d) => `<option value="${escapeHTML(d.dept_id)}">${escapeHTML(d.name)}</option>`).join("");
+    const docSelOpts = state.doctors.map((d) => `<option value="${escapeHTML(d.doctor_id)}">${escapeHTML(d.name)}</option>`).join("");
+    document.getElementById("uDocId").innerHTML = docSelOpts;
+    document.getElementById("euDocId").innerHTML = `<option value="">-- None --</option>` + docSelOpts;
+    document.getElementById("deptsList").innerHTML = state.departments.map((d, idx) => `<div class="flex-between" style="padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;"><div><strong>${escapeHTML(d.name)}</strong> (${escapeHTML(d.code)}) • ₹${d.default_fee ?? 300} ${d.is_active === false ? `<span class="badge b-red">Archived</span>` : ""}</div><button type="button" class="btn btn-soft btn-xs" onclick="editDept(state.departments[${idx}])">Edit</button></div>`).join("");
+    document.getElementById("docsList").innerHTML = state.doctors.map((d, idx) => `<div class="flex-between" style="padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;"><div><strong>${escapeHTML(d.name)}</strong> (${escapeHTML(d.specialty || "-")}, ${escapeHTML(d.room_no||"-")}) ${d.is_active === false ? `<span class="badge b-red">Inactive</span>` : ""}</div><button type="button" class="btn btn-soft btn-xs" onclick="editDoc(state.doctors[${idx}])">Edit</button></div>`).join("");
+    document.getElementById("servicesList").innerHTML = state.services.map((s, idx) => {
+        const disc = Number(s.discount_pct || 0);
+        const net = Math.round(Number(s.price || 0) * (1 - disc / 100) * 100) / 100;
+        return `<div class="flex-between" style="padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;"><div>${s.code ? `<code>${escapeHTML(s.code)}</code> ` : ""}<strong>${escapeHTML(s.name)}</strong> <span class="muted">(${escapeHTML(s.category || "Procedure")})</span> — ₹${s.price}${disc > 0 ? ` <span class="badge b-green">-${disc}% (₹${net})</span>` : ""}</div><div class="flex-row"><button type="button" class="btn btn-soft btn-xs" onclick="editService(state.services[${idx}])">Edit</button><button type="button" class="btn btn-outline-red btn-xs" onclick="deleteService('${escapeJsAttr(s.id)}')">Remove</button></div></div>`;
+    }).join("") || `<div class="muted">No procedures added yet.</div>`;
+
+    const uRes = await api("manageUsers", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "list" });
+    if (uRes.success) {
+        state.clinicUsers = uRes.users || [];
+        document.getElementById("usersList").innerHTML = state.clinicUsers.map((u, idx) => {
+            const isLocked = u.locked_until && new Date(u.locked_until).getTime() > Date.now();
+            return `<div class="flex-between" style="padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;">
+                <div><strong>${escapeHTML(u.full_name)}</strong> (<code>${escapeHTML(u.username)}</code>) <span class="badge b-blue">${escapeHTML(u.role)}</span> ${isLocked ? `<span class="badge b-red">LOCKED</span>` : ""} ${!u.is_active ? `<span class="badge b-red">Off</span>` : ""}</div>
+                <div class="flex-row">
+                    ${isLocked ? `<button type="button" class="btn btn-amber btn-xs" onclick="unlockStaffUser('${escapeJsAttr(u.id)}')">Unlock</button>` : ""}
+                    <button type="button" class="btn btn-soft btn-xs" onclick="openEditUserModal(state.clinicUsers[${idx}])">Edit</button>
+                    <button type="button" class="btn btn-soft btn-xs" onclick="resetStaffPwd('${escapeJsAttr(u.id)}','${escapeJsAttr(u.username)}')">Reset Pwd</button>
+                    <button type="button" class="btn btn-soft btn-xs" onclick="toggleStaffActive('${escapeJsAttr(u.id)}')">${u.is_active ? "Disable" : "Enable"}</button>
+                </div>
+            </div>`;
+        }).join("");
+    } else {
+        showToast(uRes.message || "Failed to load staff users.", "error");
+    }
+}
+
+async function loadAuditLog() {
+    const res = await api("getAuditLog", { slug: CONFIG.TENANT.SLUG, token: state.token, actor: document.getElementById("alActor").value.trim(), action: document.getElementById("alAction")?.value || "" });
+    if (!res.success) {
+        if (res.auth_error) { logoutStaff(); return; }
+        showToast(res.message || "Failed to load activity log.", "error");
+        return;
+    }
+    document.getElementById("auditTbody").innerHTML = (res.logs || []).map((l) => `<tr>
+        <td>${escapeHTML(formatDateTimeIST(l.created_at))}</td>
+        <td><code>${escapeHTML(l.actor_username || "-")}</code></td>
+        <td><span class="badge b-blue">${escapeHTML(l.actor_role)}</span></td>
+        <td><strong>${escapeHTML(l.action)}</strong></td>
+        <td>${formatAuditDetailsHtml(l.details || {})}</td>
+    </tr>`).join("") || `<tr><td colspan="5" class="muted" style="text-align:center;padding:20px;">No activity logs yet.</td></tr>`;
+}
+
+function syncRoleDropdownOptions(hasPharm, hasLab) {
+    ["uRole", "euRole"].forEach((id) => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        Array.from(sel.options).forEach((opt) => {
+            if (opt.value === "pharmacist") {
+                opt.disabled = !hasPharm;
+                opt.textContent = hasPharm ? "Pharmacist (Pharmacy Desk)" : "Pharmacist (Hospital Pro Plan Required)";
+            } else if (opt.value === "lab_tech") {
+                opt.disabled = !hasLab;
+                opt.textContent = hasLab ? "Lab Technician (Lab Portal)" : "Lab Technician (Hospital Pro Plan Required)";
+            } else if (opt.value === "pharmacy_lab") {
+                opt.disabled = !(hasPharm || hasLab);
+                opt.textContent = (hasPharm || hasLab) ? "Pharmacy & Lab Combined" : "Pharmacy / Lab (Hospital Pro Plan Required)";
+            }
+        });
+    });
+}
+function toggleUserDocLink() { document.getElementById("uDocWrap").classList.toggle("hidden", document.getElementById("uRole").value !== "doctor"); }
+async function createStaffUser(e) {
+    e.preventDefault();
+    const uname = document.getElementById("uName").value.trim();
+    const pwd = document.getElementById("uPwd").value;
+    if (uname.length < 3) { showToast("User ID must be at least 3 characters.", "warn"); return; }
+    if (pwd.length < 8) { showToast("Password must be at least 8 characters.", "warn"); return; }
+    const res = await api("manageUsers", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "create", payload: { username: uname, full_name: document.getElementById("uFull").value.trim(), role: document.getElementById("uRole").value, doctor_id: document.getElementById("uRole").value === "doctor" ? document.getElementById("uDocId").value : null, phone: document.getElementById("uPhone").value.trim(), password: pwd } });
+    showToast(res.message || "Done", res.success ? "success" : "error");
+    if (res.success) { e.target.reset(); toggleUserDocLink(); loadAdminConsole(); }
+}
+async function resetStaffPwd(uid, uname) {
+    const np = await showPromptModal({
+        title: `Reset Password — ${uname}`,
+        message: "Staff member will be prompted to set a personal password on next sign-in.",
+        label: "Temporary Password (min 8 chars)",
+        inputType: "password",
+        minLength: 8,
+        confirmText: "Reset Password"
+    });
+    if (!np) return;
+    const res = await api("manageUsers", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "reset_password", payload: { user_id: uid, new_password: np } });
+    showToast(res.message || "Done", res.success ? "success" : "error");
+}
+async function toggleStaffActive(uid) {
+    const res = await api("manageUsers", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "toggle_active", payload: { user_id: uid } });
+    showToast(res.message || "Done", res.success ? "success" : "error");
+    if (res.success) loadAdminConsole();
+}
+async function unlockStaffUser(uid) {
+    const res = await api("manageUsers", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "unlock_user", payload: { user_id: uid } });
+    showToast(res.message || "Unlocked", res.success ? "success" : "error");
+    if (res.success) loadAdminConsole();
+}
+function openEditUserModal(u) {
+    document.getElementById("euId").value = u.id;
+    document.getElementById("euFull").value = u.full_name || "";
+    document.getElementById("euRole").value = u.role || "reception";
+    document.getElementById("euDocId").value = u.doctor_id || "";
+    document.getElementById("euPhone").value = u.phone || "";
+    document.getElementById("euDocWrap").classList.toggle("hidden", u.role !== "doctor");
+    document.getElementById("editUserModal").classList.remove("hidden");
+}
+async function submitEditStaffUser() {
+    const res = await api("manageUsers", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "update_user", payload: {
+        user_id: document.getElementById("euId").value,
+        full_name: document.getElementById("euFull").value.trim(),
+        role: document.getElementById("euRole").value,
+        doctor_id: document.getElementById("euRole").value === "doctor" ? document.getElementById("euDocId").value : "",
+        phone: document.getElementById("euPhone").value.trim()
+    }});
+    showToast(res.message || "Updated", res.success ? "success" : "error");
+    if (res.success) { closeModal("editUserModal"); loadAdminConsole(); }
+}
+async function saveClinicSetup(e) {
+    e.preventDefault();
+    const shiftCut = Number(document.getElementById("sShiftCutoff").value || 15);
+    const closedWd = Array.from(document.querySelectorAll('input[name="closedWd"]:checked')).map((cb) => cb.value);
+    const followupRules = {
+        exclude_procedures: document.getElementById("sFuExclProc").checked,
+        free_visits_limit: Math.max(Number(document.getElementById("sFuMaxFree").value || 1), 1)
+    };
+    const billingCfg = { ...((state.clinic && state.clinic.billing_config) || {}), shift_cutoff_hour: shiftCut };
+    const res = await api("manageClinicSetup", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "update_clinic", payload: {
+        name: document.getElementById("sName").value.trim(), tagline: document.getElementById("sTagline").value.trim(),
+        phone: document.getElementById("sPhone").value.trim(), gst_number: document.getElementById("sGst").value.trim(),
+        city: document.getElementById("sCity").value.trim(), state: document.getElementById("sState").value.trim(),
+        address: document.getElementById("sAddress").value.trim(), consultation_fee: Number(document.getElementById("sFee").value ?? 300),
+        free_followup_days: Number(document.getElementById("sFuDays").value ?? 0),
+        avg_consult_mins: Number(document.getElementById("sAvgMins").value ?? 8),
+        shift_cutoff_hour: shiftCut, closed_weekdays: closedWd, followup_rules: followupRules,
+        theme: document.getElementById("sTheme").value,
+        rx_header_mode: document.getElementById("sRxMode").value, rx_header_mm: Number(document.getElementById("sRxMm").value || 42),
+        billing_config: billingCfg, timings: document.getElementById("sTimings").value.trim(),
+        allow_online_booking: document.getElementById("sOnline").checked, tv_hide_names: document.getElementById("sTvHide").checked,
+        rx_footer_note: document.getElementById("sRxFooter").value.trim()
+    }});
+    showToast(res.message || "Saved", res.success ? "success" : "error");
+    if (res.success) pollDashboard(true);
+}
+function editDept(d) {
+    document.getElementById("dpId").value = d.dept_id;
+    document.getElementById("dpName").value = d.name;
+    document.getElementById("dpCode").value = d.code;
+    document.getElementById("dpPreset").value = d.specialty_preset || "general";
+    document.getElementById("dpFee").value = d.default_fee ?? 300;
+    document.getElementById("dpRoom").value = d.room_label || "";
+    document.getElementById("dpActive").value = d.is_active === false ? "false" : "true";
+    document.getElementById("dpCancelBtn").classList.remove("hidden");
+}
+function resetDeptForm() {
+    document.getElementById("dpId").value = "";
+    document.getElementById("deptForm").reset();
+    document.getElementById("dpActive").value = "true";
+    document.getElementById("dpCancelBtn").classList.add("hidden");
+}
+async function saveDepartment(e) {
+    e.preventDefault();
+    const res = await api("manageClinicSetup", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "upsert_department", payload: {
+        dept_id: document.getElementById("dpId").value || "", name: document.getElementById("dpName").value.trim(),
+        code: document.getElementById("dpCode").value.trim().toUpperCase(), specialty_preset: document.getElementById("dpPreset").value,
+        default_fee: Number(document.getElementById("dpFee").value ?? 300), room_label: document.getElementById("dpRoom").value.trim(),
+        is_active: document.getElementById("dpActive").value === "true"
+    }});
+    showToast(res.message || "Saved", res.success ? "success" : "error");
+    if (res.success) { resetDeptForm(); await pollDashboard(true); loadAdminConsole(); }
+}
+function editDoc(d) {
+    document.getElementById("dcId").value = d.doctor_id;
+    document.getElementById("dcName").value = d.name;
+    document.getElementById("dcDept").value = d.dept_id || "dept_1";
+    document.getElementById("dcSpec").innerHTML = buildSelectOptions(DOCTOR_SPECIALTIES, d.specialty || "General Physician");
+    document.getElementById("dcDegree").value = d.degree || "";
+    document.getElementById("dcReg").value = d.reg_no || "";
+    document.getElementById("dcRoom").value = d.room_no || "";
+    document.getElementById("dcFee").value = d.consultation_fee ?? "";
+    document.getElementById("dcAvgMins").value = d.avg_consult_mins ?? "";
+    document.getElementById("dcMaxTok").value = d.max_tokens_per_shift || 0;
+    document.getElementById("dcLeaveDates").value = Array.isArray(d.on_leave_dates) ? d.on_leave_dates.join(", ") : "";
+    document.getElementById("dcActive").value = d.is_active === false ? "false" : "true";
+    document.getElementById("dcCancelBtn").classList.remove("hidden");
+}
+function resetDocForm() {
+    document.getElementById("dcId").value = "";
+    document.getElementById("docForm").reset();
+    document.getElementById("dcSpec").innerHTML = buildSelectOptions(DOCTOR_SPECIALTIES, "General Physician");
+    document.getElementById("dcActive").value = "true";
+    document.getElementById("dcCancelBtn").classList.add("hidden");
+}
+async function saveDoctor(e) {
+    e.preventDefault();
+    const res = await api("manageClinicSetup", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "upsert_doctor", payload: {
+        doctor_id: document.getElementById("dcId").value || "", name: document.getElementById("dcName").value.trim(),
+        dept_id: document.getElementById("dcDept").value, specialty: document.getElementById("dcSpec").value,
+        degree: document.getElementById("dcDegree").value.trim(),
+        reg_no: document.getElementById("dcReg").value.trim(), room_no: document.getElementById("dcRoom").value.trim(),
+        consultation_fee: document.getElementById("dcFee").value,
+        avg_consult_mins: document.getElementById("dcAvgMins").value,
+        on_leave_dates: document.getElementById("dcLeaveDates").value,
+        max_tokens_per_shift: Number(document.getElementById("dcMaxTok").value || 0),
+        is_active: document.getElementById("dcActive").value === "true"
+    }});
+    showToast(res.message || "Saved", res.success ? "success" : "error");
+    if (res.success) { resetDocForm(); await pollDashboard(true); loadAdminConsole(); }
+}
+function editService(s) {
+    document.getElementById("svId").value = s.id;
+    document.getElementById("svName").value = s.name;
+    document.getElementById("svCat").value = s.category || "Procedure";
+    document.getElementById("svPrice").value = s.price ?? 0;
+    document.getElementById("svDiscPct").value = s.discount_pct ?? 0;
+    document.getElementById("svCancelBtn").classList.remove("hidden");
+}
+function resetServiceForm() {
+    document.getElementById("svId").value = "";
+    document.getElementById("serviceForm").reset();
+    document.getElementById("svDiscPct").value = "0";
+    document.getElementById("svCancelBtn").classList.add("hidden");
+}
+async function saveService(e) {
+    e.preventDefault();
+    const res = await api("manageClinicSetup", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "upsert_service", payload: { service_id: document.getElementById("svId").value || undefined, name: document.getElementById("svName").value.trim(), category: document.getElementById("svCat").value, price: Number(document.getElementById("svPrice").value ?? 0), discount_pct: Number(document.getElementById("svDiscPct").value ?? 0) } });
+    showToast(res.message || "Saved", res.success ? "success" : "error");
+    if (res.success) { resetServiceForm(); await pollDashboard(true); loadAdminConsole(); }
+}
+async function loadFormularyAdmin() {
+    const res = await api("manageClinicSetup", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "list_medicines" });
+    if (!res.success) { showToast(res.message || "Failed to load formulary.", "error"); return; }
+    state.formularyMeds = res.medicines || [];
+    document.getElementById("formularyTbody").innerHTML = state.formularyMeds.map((m, idx) => `<tr>
+        <td><strong>${escapeHTML(m.name)}</strong>${m.generic_name ? `<br><span class="muted">${escapeHTML(m.generic_name)}</span>` : ""}${Number(m.mrp || 0) > 0 ? `<br><span class="muted">MRP ₹${Number(m.mrp).toFixed(2)} • Disc ${Number(m.discount_pct || 0)}%</span>` : ""}</td>
+        <td>${escapeHTML(m.default_dosage || "-")}</td>
+        <td>${escapeHTML(m.default_duration || "-")}</td>
+        <td>${m.usage_count || 0}</td>
+        <td><div class="flex-row"><button type="button" class="btn btn-soft btn-xs" onclick="editFormularyMed(state.formularyMeds[${idx}])">Edit</button><button type="button" class="btn btn-outline-red btn-xs" onclick="deleteFormularyMed('${escapeJsAttr(m.id)}')">Delete</button></div></td>
+    </tr>`).join("") || `<tr><td colspan="5" class="muted" style="text-align:center;padding:16px;">No medicines yet.</td></tr>`;
+}
+
+function openServicesImport() {
+    openBulkImportModal({
+        title: "Import Services, Procedures & Packages",
+        subtitle: "Upload Excel or CSV with OPD services, dressings, minor procedures, or lab/package charges.",
+        templateFilename: "ClinicOS_Services_Template.csv",
+        templateHeaders: ["Code", "Service Name", "Category", "Price", "Discount %"],
+        templateRows: [
+            ["ECG", "ECG (12-Lead)", "Diagnostic / Lab", 300, 0],
+            ["DRS-M", "Wound Dressing (Minor)", "Injection / Dressing", 150, 10],
+            ["NEB", "Nebulization Session", "Procedure", 120, 0]
+        ],
+        aliasMap: {
+            code: ["code", "servicecode", "shortcode"],
+            name: ["name", "servicename", "procedure", "item"],
+            category: ["category", "type", "group"],
+            price: ["price", "mrp", "fee", "rate", "charges"],
+            discount_pct: ["discountpct", "discount", "disc", "discpct"]
+        },
+        validateAndTransform: (mapped) => {
+            const validRows = [], warnings = [];
+            mapped.forEach((r) => {
+                const name = String(r.name || "").trim();
+                if (name.length < 2) { warnings.push(`Row ${r._rowNum}: Service Name required`); return; }
+                validRows.push({
+                    code: String(r.code || "").trim().toUpperCase(),
+                    name,
+                    category: String(r.category || "Procedure").trim(),
+                    price: Math.max(Number(r.price) || 0, 0),
+                    discount_pct: Math.min(Math.max(Number(r.discount_pct) || 0, 0), 100)
+                });
+            });
+            return { validRows, warnings };
+        },
+        previewColumns: [
+            { key: "code", label: "Code" },
+            { key: "name", label: "Service Name" },
+            { key: "category", label: "Category" },
+            { key: "price", label: "Price (₹)" },
+            { key: "discount_pct", label: "Disc%" }
+        ],
+        chunkSize: 200,
+        onCommitChunk: async (chunk) => api("manageClinicSetup", {
+            slug: CONFIG.TENANT.SLUG, token: state.token, action: "bulk_import_services", payload: { items: chunk }
+        }),
+        onDone: async () => { await pollDashboard(true); loadAdminConsole(); }
+    });
+}
+
+function openFormularyImport() {
+    openBulkImportModal({
+        title: "Import Medicine Formulary, Prices & Default Discounts",
+        subtitle: "Bulk upload medicines from CSV or Excel for Doctor Rx Autocomplete and Clinic Pharmacy rates.",
+        templateFilename: "ClinicOS_Medicine_Formulary_Template.csv",
+        templateHeaders: ["Medicine Name", "Generic Name", "Category", "Pack Size", "GST %", "MRP", "Sale Price", "Discount %", "Default Dosage", "Default Duration"],
+        templateRows: [
+            ["Tab. Pan-D", "Pantoprazole 40mg + Domperidone 30mg", "Capsule", "15 Caps/Strip", 12, 210, 200, 5, "1-0-0 Before Breakfast", "7 days"],
+            ["Syr. Ambrodil-S", "Ambroxol + Salbutamol", "Syrup", "100ml Bottle", 12, 82, 82, 0, "5ml 1-0-1 After Food", "5 days"]
+        ],
+        aliasMap: {
+            name: ["name", "medicinename", "medname", "itemname", "brandname", "medicine"],
+            generic_name: ["genericname", "generic", "composition", "salt"],
+            category: ["category", "type", "form"],
+            pack_size: ["packsize", "pack", "unit"],
+            gst_pct: ["gstpct", "gst", "tax"],
+            mrp: ["mrp", "mrprate"],
+            sale_price: ["saleprice", "salerate", "rate", "price"],
+            discount_pct: ["discountpct", "discount", "disc", "discpct"],
+            default_dosage: ["defaultdosage", "dosage", "regimen"],
+            default_duration: ["defaultduration", "duration", "days"]
+        },
+        validateAndTransform: (mapped) => {
+            const validRows = [], warnings = [];
+            mapped.forEach((r) => {
+                const name = String(r.name || "").trim();
+                if (name.length < 2) { warnings.push(`Row ${r._rowNum}: Medicine name required`); return; }
+                const mrp = Math.max(Number(r.mrp) || 0, 0);
+                const sale = Math.max(Number(r.sale_price) || mrp || 0, 0);
+                if (mrp > 0 && sale > mrp) {
+                    warnings.push(`Row ${r._rowNum} (${name}): Sale rate exceeds MRP (skipped)`);
+                    return;
+                }
+                validRows.push({
+                    name, generic_name: String(r.generic_name || "").trim(),
+                    category: String(r.category || "Tablet").trim(),
+                    pack_size: String(r.pack_size || "1x1").trim(),
+                    gst_pct: Math.min(Math.max(Number(r.gst_pct !== undefined && r.gst_pct !== "" ? r.gst_pct : 12), 0), 28),
+                    mrp, sale_price: sale,
+                    discount_pct: Math.min(Math.max(Number(r.discount_pct) || 0, 0), 100),
+                    default_dosage: String(r.default_dosage || "1-0-1 After Food").trim(),
+                    default_duration: String(r.default_duration || "5 days").trim()
+                });
+            });
+            return { validRows, warnings };
+        },
+        previewColumns: [
+            { key: "name", label: "Medicine" },
+            { key: "generic_name", label: "Generic" },
+            { key: "mrp", label: "MRP" },
+            { key: "discount_pct", label: "Disc%" },
+            { key: "default_dosage", label: "Dosage" }
+        ],
+        chunkSize: 200,
+        onCommitChunk: async (chunk) => api("manageClinicSetup", {
+            slug: CONFIG.TENANT.SLUG, token: state.token, action: "bulk_import_medicines", payload: { items: chunk }
+        }),
+        onDone: async () => { loadFormularyAdmin(); await pollDashboard(true); }
+    });
+}
+
+function openPatientsImport() {
+    openBulkImportModal({
+        title: "Import Existing Clinic Patients Directory (UHID Migration)",
+        subtitle: "Safely migrate existing patient registers from Excel or CSV; auto-deduplicates by Phone + Name and assigns UHIDs.",
+        templateFilename: "ClinicOS_Patients_Import_Template.csv",
+        templateHeaders: ["Patient Name", "Phone", "Age", "Age Unit", "Gender", "Father/Guardian", "Address", "Blood Group", "Drug Allergies", "Chronic Conditions"],
+        templateRows: [
+            ["Ramesh Kulkarni", "9876543210", "52", "Yrs", "M", "Suresh Kulkarni", "Vijay Nagar, Indore", "B+", "Penicillin", "Hypertension (HTN), Diabetes (T2DM)"],
+            ["Priya Verma", "9826011223", "29", "Yrs", "F", "Anil Verma", "Palasia, Indore", "O+", "NKDA", ""]
+        ],
+        aliasMap: {
+            name: ["name", "patientname", "fullname"],
+            phone: ["phone", "mobile", "mobileno", "contact", "whatsapp"],
+            age: ["age"],
+            age_unit: ["ageunit", "unit"],
+            gender: ["gender", "sex"],
+            father_name: ["fathername", "guardian", "so", "spouse"],
+            address: ["address", "city", "area"],
+            blood_group: ["bloodgroup", "blood"],
+            drug_allergies: ["drugallergies", "allergies", "allergy"],
+            chronic_conditions: ["chronicconditions", "chronic", "conditions"]
+        },
+        validateAndTransform: (mapped) => {
+            const validRows = [], warnings = [];
+            mapped.forEach((r) => {
+                const name = String(r.name || "").trim();
+                if (name.length < 2) { warnings.push(`Row ${r._rowNum}: Missing patient name`); return; }
+                let phone = String(r.phone || "").replace(/[^0-9]/g, "");
+                if (phone.length > 10) phone = phone.slice(-10);
+                validRows.push({
+                    name, phone,
+                    age: String(r.age || "").trim(),
+                    age_unit: String(r.age_unit || "Yrs").trim(),
+                    gender: String(r.gender || "M").trim().toUpperCase().slice(0, 1) || "M",
+                    father_name: String(r.father_name || "").trim(),
+                    address: String(r.address || "").trim(),
+                    blood_group: String(r.blood_group || "").trim(),
+                    drug_allergies: String(r.drug_allergies || "").trim(),
+                    chronic_conditions: String(r.chronic_conditions || "").trim()
+                });
+            });
+            return { validRows, warnings };
+        },
+        previewColumns: [
+            { key: "name", label: "Patient Name" },
+            { key: "phone", label: "Mobile" },
+            { key: "age", label: "Age" },
+            { key: "gender", label: "Sex" },
+            { key: "drug_allergies", label: "Allergies" }
+        ],
+        chunkSize: 200,
+        onCommitChunk: async (chunk) => api("staffMutate", {
+            slug: CONFIG.TENANT.SLUG, token: state.token, action: "bulk_import_patients", payload: { patients: chunk }
+        }),
+        onDone: async () => { loadPatientsDirectory(); }
+    });
+}
+function editFormularyMed(m) {
+    document.getElementById("fmId").value = m.id;
+    document.getElementById("fmName").value = m.name;
+    document.getElementById("fmDosage").value = m.default_dosage || "";
+    document.getElementById("fmDur").value = m.default_duration || "";
+    document.getElementById("fmCancelBtn").classList.remove("hidden");
+}
+function resetFormularyForm() {
+    document.getElementById("fmId").value = "";
+    document.getElementById("medAdminForm").reset();
+    document.getElementById("fmCancelBtn").classList.add("hidden");
+}
+async function saveFormularyMed(e) {
+    e.preventDefault();
+    const res = await api("manageClinicSetup", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "upsert_medicine", payload: { medicine_id: document.getElementById("fmId").value || undefined, name: document.getElementById("fmName").value.trim(), default_dosage: document.getElementById("fmDosage").value.trim(), default_duration: document.getElementById("fmDur").value.trim() } });
+    showToast(res.message || "Saved", res.success ? "success" : "error");
+    if (res.success) { resetFormularyForm(); loadFormularyAdmin(); }
+}
+async function deleteFormularyMed(id) {
+    const ok = await showConfirmModal({ title: "Delete Medicine", message: "Remove this medicine from the clinic autocomplete formulary?", confirmText: "Delete", danger: true });
+    if (!ok) return;
+    const res = await api("manageClinicSetup", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "delete_medicine", payload: { medicine_id: id } });
+    showToast(res.message || "Deleted", res.success ? "success" : "error");
+    if (res.success) loadFormularyAdmin();
+}
+async function deleteService(id) {
+    const ok = await showConfirmModal({ title: "Remove Procedure", message: "Archive this billable procedure from quick-pick?", confirmText: "Remove", danger: true });
+    if (!ok) return;
+    const res = await api("manageClinicSetup", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "delete_service", payload: { service_id: id } });
+    showToast(res.message || "Done", res.success ? "success" : "error");
+    if (res.success) { await pollDashboard(true); loadAdminConsole(); }
+}
+function printQrPosterNow() { const base = window.location.href.split("?")[0].replace(/[^/]+$/, "index.html"); printClinicQrPoster(state.clinic, `${base}?c=${encodeURIComponent(state.clinic.slug)}`); }
+
+function openTicketModal() { document.getElementById("tkSubj").value = ""; document.getElementById("tkDesc").value = ""; document.getElementById("ticketModal").classList.remove("hidden"); }
+async function submitSupportTicket() {
+    const subj = document.getElementById("tkSubj").value.trim();
+    if (subj.length < 4) { showToast("Please enter a brief subject (min 4 chars).", "warn"); return; }
+    const res = await api("submitTicket", { slug: CONFIG.TENANT.SLUG, token: state.token, category: document.getElementById("tkCat").value, priority: document.getElementById("tkPrio").value, subject: subj, description: document.getElementById("tkDesc").value.trim() });
+    showToast(res.message || "Done", res.success ? "success" : "error");
+    if (res.success) closeModal("ticketModal");
+}
+
+function openOwnPwdModal(forced = false) {
+    document.getElementById("opOld").value = ""; document.getElementById("opNew").value = "";
+    const cancelBtn = document.querySelector("#ownPwdModal .modal-foot .btn-soft");
+    const closeBtn = document.querySelector("#ownPwdModal .modal-head .btn-soft");
+    if (cancelBtn) cancelBtn.classList.toggle("hidden", Boolean(forced));
+    if (closeBtn) closeBtn.classList.toggle("hidden", Boolean(forced));
+    document.getElementById("ownPwdModal").classList.remove("hidden");
+}
+function renderSubscriptionBanner() {
+    const el = document.getElementById("subBanner");
+    if (!state.subscription || !state.user || state.user.role !== "clinic_admin") { el.classList.add("hidden"); return; }
+    const s = state.subscription;
+    const planLabel = String(s.plan_tier || "starter").toUpperCase();
+    const daysLeft = s.days_left ?? 0;
+    if (s.in_grace_period) {
+        el.classList.remove("hidden");
+        el.innerHTML = `<div class="ann-banner ann-urgent flex-between"><div>${icon("alert")} <strong>Subscription Expired (Grace Period Active):</strong> Renew before <strong>${escapeHTML(formatDateLabel(s.grace_ends_on))}</strong> to avoid portal pause.</div><button type="button" class="btn btn-red btn-xs" onclick="renewViaWhatsApp()">Renew Now</button></div>`;
+    } else if (Number(daysLeft) <= 7) {
+        el.classList.remove("hidden");
+        el.innerHTML = `<div class="ann-banner ann-warn flex-between"><div><strong>Subscription Reminder:</strong> Your ${escapeHTML(planLabel)} plan expires in <strong>${daysLeft} day(s)</strong> (${escapeHTML(formatDateLabel(s.sub_end_date))}).</div><button type="button" class="btn btn-amber btn-xs" onclick="renewViaWhatsApp()">Renew Now</button></div>`;
+    } else { el.classList.add("hidden"); }
+}
+function renderSubscriptionAdminCard() {
+    const s = state.subscription; if (!s) return;
+    const pf = s.plan_features || {};
+    const planLabel = String(s.plan_tier || "starter").toUpperCase();
+    const daysLeft = s.days_left ?? 0;
+    const hasPharm = hasHospitalModule(state.clinic, "pharmacy");
+    const hasLab = hasHospitalModule(state.clinic, "lab");
+    document.getElementById("subSummaryText").innerHTML = `Plan: <strong>${escapeHTML(planLabel)}</strong> (₹${Number(s.monthly_price||0)}/mo) • Valid Till: <strong>${escapeHTML(formatDateLabel(s.sub_end_date))}</strong> (${s.in_grace_period ? "<span style='color:var(--red);'>In Grace Period</span>" : daysLeft + " days left"}) • Max Doctors: <strong>${pf.max_doctors || 20}</strong> • Pharmacy Desk: <strong>${hasPharm ? "Included" : "Upgrade to Hospital Pro"}</strong> • Lab Portal: <strong>${hasLab ? "Included" : "Upgrade to Hospital Pro"}</strong>`;
+    document.getElementById("subPayTbody").innerHTML = (state.saasPayments || []).map((p, idx) => `<tr>
+        <td><code>${escapeHTML(p.invoice_no)}</code></td><td>${escapeHTML(formatDateTimeIST(p.paid_at))}</td>
+        <td>${escapeHTML((p.plan_tier||"").toUpperCase())}</td><td>${escapeHTML((p.gateway||"").toUpperCase())}</td>
+        <td>+${p.days_added}d</td><td><strong>₹${Number(p.amount||0)}</strong></td>
+        <td><button type="button" class="btn btn-soft btn-xs" onclick="printSaasInvoice(state.saasPayments[${idx}], state.clinic)">Invoice</button></td>
+    </tr>`).join("") || `<tr><td colspan="7" class="muted" style="text-align:center;padding:12px;">No renewal invoices recorded yet.</td></tr>`;
+}
+function renewViaWhatsApp() {
+    const s = state.subscription || {};
+    if (!s.support_phone) { showToast("Contact your ClinicOS account manager to renew.", "warn"); return; }
+    openWhatsApp(s.support_phone, `Hi ClinicOS Billing Team, I would like to renew/upgrade our subscription for *${state.clinic.name}* (/${state.clinic.slug}, Plan: ${s.plan_tier || "starter"}, Valid till: ${s.sub_end_date || ""}). Please share payment link/UPI.`);
+}
+async function forceLogoutAllStaff() {
+    const ok = await showConfirmModal({
+        title: "Force Sign Out All Devices",
+        message: "Immediately sign out ALL other reception, doctor, and pharmacy devices right now?",
+        confirmText: "Sign Out All",
+        danger: true
+    });
+    if (!ok) return;
+    const res = await api("forceLogoutAll", { slug: CONFIG.TENANT.SLUG, token: state.token });
+    showToast(res.message || "Done", res.success ? "success" : "error");
+}
+function openEditVisitModal(id) {
+    const v = findVisit(id); if (!v) return;
+    state.editingBillingItems = Array.isArray(v.billing_items) && v.billing_items.length
+        ? JSON.parse(JSON.stringify(v.billing_items))
+        : [{ name: `OPD Consultation — ${v.doctor_name || "Doctor"}`, price: Number(v.fee || 0) }];
+    document.getElementById("evId").value = v.id; document.getElementById("evAge").value = v.age || "";
+    document.getElementById("evFather").value = v.father_name || ""; document.getElementById("evAddr").value = v.address || "";
+    document.getElementById("evAllergies").value = v.drug_allergies || ""; document.getElementById("evRemarks").value = v.reception_remarks || "";
+    document.getElementById("evFee").value = v.fee ?? 0; document.getElementById("evDisc").value = v.discount_amount ?? 0;
+    document.getElementById("evPaid").value = v.paid_amount ?? 0;
+    document.getElementById("evMode").value = v.payment_mode === "Split" ? "Cash" : (v.payment_mode || "Cash");
+    document.getElementById("evDiscReason").innerHTML = buildSelectOptions(DISCOUNT_REASONS, v.discount_reason || "", "-- Discount Reason --");
+    document.getElementById("evPayRef").value = v.payment_ref || "";
+    renderEditVisitItems();
+    syncEditVisitPreview();
+    document.getElementById("editVisitModal").classList.remove("hidden");
+}
+function renderEditVisitItems() {
+    document.getElementById("evItemsList").innerHTML = state.editingBillingItems.map((it, idx) => `
+        <div class="flex-between" style="padding:4px 0;border-bottom:1px dashed var(--border);font-size:12px;">
+            <span>${escapeHTML(it.name)} — <strong>₹${Number(it.price || 0)}</strong></span>
+            ${idx > 0 ? `<button type="button" class="btn btn-outline-red btn-xs" onclick="removeEditModalItem(${idx})">Remove</button>` : `<span class="muted">Base</span>`}
+        </div>`).join("");
+}
+function addProcedureToEditModal() {
+    const sid = document.getElementById("evServicePick").value;
+    const sv = state.services.find((x) => x.id === sid);
+    if (!sv) return;
+    state.editingBillingItems.push({ name: sv.name, price: Number(sv.price || 0) });
+    const sum = state.editingBillingItems.reduce((a, b) => a + Number(b.price || 0), 0);
+    document.getElementById("evFee").value = sum;
+    document.getElementById("evServicePick").value = "";
+    renderEditVisitItems();
+    syncEditVisitPreview();
+}
+function removeEditModalItem(idx) {
+    state.editingBillingItems.splice(idx, 1);
+    const sum = state.editingBillingItems.reduce((a, b) => a + Number(b.price || 0), 0);
+    document.getElementById("evFee").value = sum;
+    renderEditVisitItems();
+    syncEditVisitPreview();
+}
+function syncEditVisitPreview() {
+    const fee = Math.max(Number(document.getElementById("evFee").value || 0), 0);
+    const disc = Math.max(Number(document.getElementById("evDisc").value || 0), 0);
+    const paid = Math.max(Number(document.getElementById("evPaid").value || 0), 0);
+    const net = Math.max(fee - disc, 0);
+    const bal = Math.max(net - paid, 0);
+    const el = document.getElementById("evPreview");
+    if (el) el.textContent = `Net Fee: ₹${net} • Paid: ₹${paid} • Balance Due: ₹${bal}`;
+}
+async function submitEditVisit() {
+    if (state.inFlightAction) return;
+    const fee = Number(document.getElementById("evFee").value || 0);
+    const disc = Number(document.getElementById("evDisc").value || 0);
+    const paid = Number(document.getElementById("evPaid").value || 0);
+    if (fee < 0 || disc < 0 || paid < 0) { showToast("Amounts cannot be negative.", "warn"); return; }
+    if (disc > fee) { showToast("Discount cannot exceed total fee.", "warn"); return; }
+
+    let items = Array.isArray(state.editingBillingItems) ? [...state.editingBillingItems] : [];
+    if (items.length === 1) {
+        items[0] = { ...items[0], price: fee };
+    } else if (items.length > 1) {
+        const restSum = items.slice(1).reduce((a, b) => a + Number(b.price || 0), 0);
+        items[0] = { ...items[0], price: Math.max(fee - restSum, 0) };
+    }
+
+    state.inFlightAction = true;
+    const btn = document.getElementById("evSubmitBtn"); btn.disabled = true;
+    try {
+        const res = await api("staffMutate", { slug: CONFIG.TENANT.SLUG, token: state.token, action: "update_visit", payload: {
+            visit_id: document.getElementById("evId").value, age: document.getElementById("evAge").value.trim(),
+            father_name: document.getElementById("evFather").value.trim(), address: document.getElementById("evAddr").value.trim(),
+            drug_allergies: document.getElementById("evAllergies").value.trim(), reception_remarks: document.getElementById("evRemarks").value.trim(),
+            fee, discount_amount: disc, discount_reason: disc > 0 ? document.getElementById("evDiscReason").value : "",
+            paid_amount: paid, payment_mode: document.getElementById("evMode").value, payment_ref: document.getElementById("evPayRef").value.trim(),
+            billing_items: items.length ? items : undefined
+        }});
+        showToast(res.success ? "Visit updated & logged!" : res.message, res.success ? "success" : "error");
+        if (res.success) { closeModal("editVisitModal"); applyVisitToState(res.visit, res.queue_version, res.stats); if (staffPoller) staffPoller.poke(); }
+    } finally { state.inFlightAction = false; btn.disabled = false; }
+}
+function setPtDirFilter(f, btn) {
+    state.ptDirFilter = f;
+    document.querySelectorAll("#ptFilterPills .pill").forEach((b) => b.classList.toggle("active", b === btn));
+    loadPatientsDirectory();
+}
+async function loadPatientsDirectory() {
+    const res = await api("lookupPatient", { slug: CONFIG.TENANT.SLUG, token: state.token, query: document.getElementById("ptDirSearch").value.trim(), filter: state.ptDirFilter || "all" });
+    if (!res.success) {
+        if (res.auth_error) { logoutStaff(); return; }
+        showToast(res.message || "Failed to load patients.", "error");
+        return;
+    }
+    state.lookupPatients = res.patients || [];
+    document.getElementById("ptDirTbody").innerHTML = state.lookupPatients.map((p, idx) => `<tr>
+        <td><code>${escapeHTML(p.uhid)}</code>${p.free_followup_eligible ? `<br><span class="badge b-green">Free FU</span>` : ""}</td>
+        <td><strong>${escapeHTML(p.name)}</strong><br><span class="muted">S/o ${escapeHTML(p.father_name||"-")}</span></td>
+        <td>${escapeHTML(p.phone)}<br><span class="muted">${escapeHTML(p.age||"-")} ${escapeHTML(p.age_unit||"")}/${escapeHTML(p.gender||"-")}</span></td>
+        <td><span style="color:var(--red);font-weight:700;">${escapeHTML(p.drug_allergies||"-")}</span>${p.chronic_conditions ? `<br><span class="muted">${escapeHTML(p.chronic_conditions)}</span>` : ""}</td>
+        <td><strong>${p.visit_count || 0}</strong>${p.last_visit_day ? `<br><span class="muted">${escapeHTML(formatDateLabel(p.last_visit_day))}</span>` : ""}</td>
+        <td><div class="flex-row"><button type="button" class="btn btn-green btn-xs" onclick="pickPatientProfile(state.lookupPatients[${idx}], true)">+ Walk-In</button><button type="button" class="btn btn-dark btn-xs" onclick="openPatientProfile('${escapeJsAttr(p.id)}')">View / Edit</button></div></td>
+    </tr>`).join("") || `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">No patients found.</td></tr>`;
+}
+async function openPatientProfile(pid) {
+    const res = await api("getPatientProfile", { slug: CONFIG.TENANT.SLUG, token: state.token, patient_id: pid });
+    if (!res.success) { showToast(res.message || "Error", "error"); return; }
+    const p = res.patient;
+    state.profilePatient = p;
+    state.profileVisits = res.visits || [];
+    state.profileCerts = res.certificates || [];
+    document.getElementById("ppId").value = p.id;
+    document.getElementById("ppTitle").textContent = `${p.name} (${p.uhid})`;
+    document.getElementById("ppName").value = p.name || ""; document.getElementById("ppFather").value = p.father_name || "";
+    document.getElementById("ppPhone").value = p.phone || ""; document.getElementById("ppAge").value = p.age || "";
+    document.getElementById("ppAgeUnit").value = p.age_unit || "Yrs";
+    document.getElementById("ppBlood").value = p.blood_group || ""; document.getElementById("ppAllergies").value = p.drug_allergies || "";
+    document.getElementById("ppAddr").value = p.address || ""; document.getElementById("ppChronic").value = p.chronic_conditions || "";
+    const anonBtn = document.getElementById("ppAnonBtn");
+    if (anonBtn) anonBtn.classList.toggle("hidden", !(state.user && state.user.role === "clinic_admin"));
+
+    document.getElementById("ppVisitsList").innerHTML = state.profileVisits.map((v, idx) => `<div class="flex-between" style="padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;">
+        <div><strong>${escapeHTML(formatDateLabel(v.token_day))}</strong> • ${escapeHTML(v.doctor_name)} • ${escapeHTML(v.diagnosis || "No diagnosis")}</div>
+        <div class="flex-row"><button type="button" class="btn btn-soft btn-xs" onclick="printPrescriptionLetterhead(state.profileVisits[${idx}], state.clinic, state.doctors.find(d=>d.doctor_id===state.profileVisits[${idx}].doctor_id), null)">Rx</button><button type="button" class="btn btn-soft btn-xs" onclick="printFeeReceipt(state.profileVisits[${idx}], state.clinic, null, true)">Receipt</button></div>
+    </div>`).join("") || `<div class="muted">No visits yet.</div>`;
+
+    const cSec = document.getElementById("ppCertsSection");
+    if (state.profileCerts.length) {
+        cSec.classList.remove("hidden");
+        document.getElementById("ppCertsList").innerHTML = state.profileCerts.map((mc, idx) => `<div class="flex-between" style="padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;">
+            <div><strong>${escapeHTML(mc.cert_no)}</strong> • ${escapeHTML(mc.cert_type)} (${escapeHTML(formatDateLabel(mc.from_date))} – ${escapeHTML(formatDateLabel(mc.to_date))}) ${mc.status === "void" ? `<span class="badge b-red">VOID</span>` : ""}</div>
+            <button type="button" class="btn btn-soft btn-xs" onclick="reprintProfileCert(${idx})">${icon("print")} Reprint</button>
+        </div>`).join("");
+    } else {
+        cSec.classList.add("hidden");
+    }
+    document.getElementById("ptProfileModal").classList.remove("hidden");
+}
+function reprintProfileCert(idx) {
+    const mc = state.profileCerts[idx];
+    const p = state.profilePatient;
+    if (!mc || !p) return;
+    printMedicalCertificate({ name: p.name, age: p.age, gender: p.gender, uhid: p.uhid, address: p.address, token_day: mc.from_date }, state.clinic, state.doctors.find((d) => d.doctor_id === mc.doctor_id) || { name: mc.doctor_name, reg_no: mc.doctor_reg_no }, {
+        cert_no: mc.cert_no, cert_type: mc.cert_type, status: mc.status, void_reason: mc.void_reason,
+        issued_day: mc.created_at ? normalizeYMD(mc.created_at) : null,
+        identification_mark: mc.identification_mark,
+        condition: mc.condition_text, from_date: mc.from_date, to_date: mc.to_date, days: mc.days,
+        remarks: mc.remarks, doctor_name: mc.doctor_name, doctor_reg_no: mc.doctor_reg_no
+    });
+}
+function exportDpdpPatientRecord() {
+    if (!state.profilePatient) return;
+    const payload = {
+        exported_at: new Date().toISOString(),
+        clinic_slug: state.clinic ? state.clinic.slug : CONFIG.TENANT.SLUG,
+        patient: state.profilePatient,
+        visits: state.profileVisits,
+        medical_certificates: state.profileCerts
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `dpdp_export_${state.profilePatient.uhid || "patient"}_${getTodayIST()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
+}
+async function anonymizePatientProfile() {
+    if (!state.profilePatient) return;
+    const p = state.profilePatient;
+    const ok = await showConfirmModal({
+        title: "DPDP Right to Erasure — Permanently Redact PII",
+        message: `This will permanently overwrite patient name, guardian name, phone number, and address for UHID "${p.uhid}" across the master directory and all OPD visits while preserving statutory financial totals.`,
+        confirmText: "Erase Patient PII",
+        danger: true,
+        requireMatch: p.uhid
+    });
+    if (!ok) return;
+    const res = await api("updatePatientProfile", { slug: CONFIG.TENANT.SLUG, token: state.token, patient_id: p.id, payload: { action: "anonymize" } });
+    showToast(res.message || "Done", res.success ? "success" : "error");
+    if (res.success) {
+        closeModal("ptProfileModal");
+        pollDashboard(true);
+        loadPatientsDirectory();
+    }
+}
+async function savePatientProfileEdit() {
+    const name = document.getElementById("ppName").value.trim();
+    if (name.length < 2) { showToast("Patient name is required.", "warn"); return; }
+    const res = await api("updatePatientProfile", { slug: CONFIG.TENANT.SLUG, token: state.token, patient_id: document.getElementById("ppId").value, payload: {
+        name, father_name: document.getElementById("ppFather").value.trim(),
+        phone: document.getElementById("ppPhone").value.trim(), age: document.getElementById("ppAge").value.trim(),
+        age_unit: document.getElementById("ppAgeUnit").value,
+        blood_group: document.getElementById("ppBlood").value.trim(), drug_allergies: document.getElementById("ppAllergies").value.trim(),
+        address: document.getElementById("ppAddr").value.trim(), chronic_conditions: document.getElementById("ppChronic").value.trim()
+    }});
+    showToast(res.message || "Saved", res.success ? "success" : "error");
+    if (res.success) { if (res.patient) state.profilePatient = res.patient; loadPatientsDirectory(); }
+}
+async function submitOwnPassword() {
+    const oldP = document.getElementById("opOld").value;
+    const newP = document.getElementById("opNew").value.trim();
+    if (!oldP) { showToast("Please enter your current password.", "warn"); return; }
+    if (newP.length < 8) { showToast("New password must be at least 8 characters.", "warn"); return; }
+    if (newP === oldP) { showToast("New password must be different from your current password.", "warn"); return; }
+    const res = await api("changeOwnPassword", { slug: CONFIG.TENANT.SLUG, token: state.token, old_password: oldP, new_password: newP });
+    showToast(res.message || "Done", res.success ? "success" : "error");
+    if (res.success) {
+        if (state.user) state.user.must_change_password = false;
+        const cancelBtn = document.querySelector("#ownPwdModal .modal-foot .btn-soft");
+        const closeBtn = document.querySelector("#ownPwdModal .modal-head .btn-soft");
+        if (cancelBtn) cancelBtn.classList.remove("hidden");
+        if (closeBtn) closeBtn.classList.remove("hidden");
+        closeModal("ownPwdModal");
+    }
+}
+
+window.addEventListener("pageshow", (ev) => {
+    if (ev.persisted) {
+        const tok = getSessionToken(CONFIG.STORAGE.STAFF_TOKEN);
+        if (!tok && state.token) { logoutStaff(); return; }
+        if (tok && staffPoller) staffPoller.pollNow(true);
+    }
+});
+
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+        ["approveOnlineModal", "collectBalModal", "editVisitModal", "editUserModal", "ptProfileModal", "transferModal", "refundModal", "ticketModal"].forEach(closeModal);
+        if (!(state.user && state.user.must_change_password)) closeModal("ownPwdModal");
+    }
+});
+
+window.addEventListener("DOMContentLoaded", () => {
+    hydrateRecIcons();
+    initOfflineBanner();
+    ["approveOnlineModal", "collectBalModal", "editVisitModal", "editUserModal", "ptProfileModal", "transferModal", "refundModal", "ticketModal"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener("click", (e) => { if (e.target === el) closeModal(id); });
+    });
+    const opm = document.getElementById("ownPwdModal");
+    if (opm) opm.addEventListener("click", (e) => { if (e.target === opm && !(state.user && state.user.must_change_password)) closeModal("ownPwdModal"); });
+    if (!CONFIG.TENANT.SLUG) { document.getElementById("missingSlugBox").classList.remove("hidden"); return; }
+    initInactivityAutoLock(() => { if (state.token) logoutStaff(); });
+    staffPoller = createAdaptivePoller({
+        baseMs: 10000,
+        maxMs: 45000,
+        shouldRun: () => Boolean(state.token),
+        pollFn: pollDashboard
+    });
+    if (state.token) enterApp();
+    else { document.getElementById("loginView").classList.remove("hidden"); refreshLoginCaptcha(); }
+});
+</script>
+</body>
+</html>
