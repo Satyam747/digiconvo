@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="ClinicOS HQ Command Center — Manage multi-city clinics, subscriptions, support tickets, broadcasts, and SaaS billing.">
+<title>ClinicOS — Enterprise HQ Command Center</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f4c81'/%3E%3Cpath d='M28 14h8v14h14v8H36v14h-8V36H14v-8h14z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+</head>
+<body>
+
+<div id="loginView" class="login-wrap">
+  <div class="login-card">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+      <div class="brand-mark" id="hqLoginMark"></div>
+      <div>
+        <h1 style="font-size:19px;">ClinicOS HQ Command Center</h1>
+        <div class="muted">Founder • Customer Support • City Sales Team</div>
+      </div>
+    </div>
+    <form onsubmit="handleAdminLogin(event)">
+      <div class="mb-10">
+        <label for="hqUserInput">HQ User ID (Blank or "founder" for Master Key)</label>
+        <input id="hqUserInput" autocomplete="username" placeholder="e.g. support1 or founder">
+      </div>
+      <div class="mb-10">
+        <label for="masterInput">Password / Master Key *</label>
+        <input id="masterInput" type="password" required autocomplete="current-password" placeholder="Enter password or master key">
+      </div>
+      <div class="mb-12">
+        <label for="admCaptchaAns">Security Verification</label>
+        <div id="admTurnstileWrap" class="hidden">
+          <div id="admTurnstileBox"></div>
+          <button type="button" class="btn btn-soft btn-xs mt-6" onclick="refreshAdminCaptcha()">Reload Security Check</button>
+        </div>
+        <div id="admSvgBox" class="captcha-row">
+          <div id="admCaptchaSvg"></div>
+          <input id="admCaptchaAns" placeholder="Code" style="max-width:115px;text-transform:uppercase;">
+          <button type="button" id="admCapRefreshBtn" class="btn btn-soft btn-sm" onclick="refreshAdminCaptcha()" aria-label="Refresh security code">Refresh</button>
+        </div>
+      </div>
+      <button id="admLoginBtn" type="submit" class="btn btn-dark" style="width:100%;">Unlock HQ</button>
+    </form>
+  </div>
+</div>
+
+<div id="hqView" class="hidden">
+  <header class="topbar topbar-dark">
+    <div class="topbar-brand">
+      <div class="brand-mark" id="hqTopMark"></div>
+      <div>
+        <div class="brand-title">ClinicOS HQ Command Center</div>
+        <div class="muted" id="hqUserBadge" style="font-size:11.5px;color:#94a3b8;"></div>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button type="button" id="onboardBtn" class="btn btn-sm" onclick="openClinicModal()" aria-label="Onboard new facility">+ Onboard Facility</button>
+      <button type="button" id="hqSettingsBtn" class="btn btn-soft btn-sm hidden" onclick="openMasterSettings()" aria-label="Open HQ Settings">HQ Settings</button>
+      <button type="button" class="btn btn-red btn-sm" onclick="logoutAdmin()" aria-label="Sign out of HQ">Logout</button>
+    </div>
+  </header>
+
+  <nav class="nav-tabs" role="tablist" aria-label="HQ Navigation Tabs">
+    <button type="button" class="nav-tab active" role="tab" aria-selected="true" data-tab="facilities" onclick="switchHqTab('facilities')">Facilities &amp; Triage</button>
+    <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="tickets" onclick="switchHqTab('tickets')">Support Tickets <span id="tktTabBadge" class="badge b-red">0</span></button>
+    <button type="button" id="broadcastTabBtn" class="nav-tab" role="tab" aria-selected="false" data-tab="broadcasts" onclick="switchHqTab('broadcasts')">Broadcasts</button>
+    <button type="button" id="payTabBtn" class="nav-tab hidden" role="tab" aria-selected="false" data-tab="payments" onclick="switchHqTab('payments')">SaaS Payments</button>
+    <button type="button" id="teamTabBtn" class="nav-tab hidden" role="tab" aria-selected="false" data-tab="team" onclick="switchHqTab('team')">HQ Team &amp; Audit</button>
+  </nav>
+
+  <!-- TAB 1: FACILITIES & 5 SMART TRIAGE QUEUES -->
+  <div id="hq-facilities" class="wrap">
+    <div id="kpiGrid" class="kpi-row"></div>
+    <div id="triageBar" class="triage-bar"></div>
+
+    <div class="card">
+      <div class="section-label">City Rollup</div>
+      <div id="cityPills" class="pills"></div>
+    </div>
+
+    <div class="card">
+      <div class="filters">
+        <input id="fSearch" aria-label="Search facilities" placeholder="Search name, slug, city, owner phone, GSTIN..." onkeydown="if(event.key==='Enter'){state.offset=0;loadClinics();}">
+        <select id="fType" aria-label="Filter by facility type" onchange="state.offset=0;loadClinics();"><option value="">All Types</option><option value="clinic">Clinics</option><option value="hospital">Hospitals</option></select>
+        <select id="fPlan" aria-label="Filter by plan tier" onchange="state.offset=0;loadClinics();"><option value="">All Plans</option><option value="starter">Starter</option><option value="growth">Growth</option><option value="hospital">Hospital Pro</option></select>
+        <select id="fStatus" aria-label="Filter by status" onchange="state.offset=0;loadClinics();"><option value="">All Status</option><option value="active">Active</option><option value="expired">Expired</option><option value="paused">Paused</option></select>
+        <select id="fSort" aria-label="Sort facilities" onchange="state.offset=0;loadClinics();"><option value="newest">Sort: Newest</option><option value="sub_end_asc">Expiring Soonest</option><option value="last_visit_desc">Most Recently Active</option><option value="mrr_desc">Highest MRR</option></select>
+        <button type="button" class="btn btn-dark btn-sm" onclick="state.offset=0;loadClinics();">Search</button>
+        <button type="button" class="btn btn-soft btn-sm" onclick="resetFilters()">Clear</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead><tr><th>Facility &amp; City</th><th>Plan / Chain</th><th>Health &amp; Admin</th><th>Subscription</th><th>Links</th><th>Actions</th></tr></thead>
+          <tbody id="clinicsTbody"><tr><td colspan="6" class="muted" style="text-align:center;padding:24px;">Loading facilities...</td></tr></tbody>
+        </table>
+      </div>
+      <div class="flex-between mt-12">
+        <div id="pageInfo" class="muted"></div>
+        <div class="flex-row"><button type="button" id="prevBtn" class="btn btn-soft btn-sm" onclick="changePage(-1)">Prev</button><button type="button" id="nextBtn" class="btn btn-soft btn-sm" onclick="changePage(1)">Next</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: SUPPORT TICKETS (ZERO-PHI) -->
+  <div id="hq-tickets" class="wrap hidden">
+    <div class="card">
+      <div class="card-header">
+        <h2>Clinic Support Tickets (Zero-PHI)</h2>
+        <div class="flex-row">
+          <select id="tkFilter" aria-label="Filter tickets" style="width:auto;" onchange="loadTickets()"><option value="">All</option><option value="open">Open</option><option value="in_progress">In Progress</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select>
+          <button type="button" class="btn btn-soft btn-sm" onclick="loadTickets()">Refresh</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto;"><table><thead><tr><th>Ticket</th><th>Facility &amp; City</th><th>Raised By</th><th>Issue</th><th>Status</th><th>Action</th></tr></thead><tbody id="ticketsTbody"></tbody></table></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: BROADCAST ANNOUNCEMENTS -->
+  <div id="hq-broadcasts" class="wrap hidden">
+    <div class="grid2" style="align-items:start;">
+      <div class="card">
+        <h3>Publish Broadcast Banner to Clinics</h3>
+        <form onsubmit="createAnnouncement(event)">
+          <div class="mb-8"><label for="anTitle">Title *</label><input id="anTitle" required placeholder="e.g. Scheduled Maintenance / New Feature"></div>
+          <div class="mb-8"><label for="anMsg">Message *</label><textarea id="anMsg" required rows="3" placeholder="Short announcement shown at top of Reception & Doctor portals"></textarea></div>
+          <div class="grid3 mb-10">
+            <div><label for="anSev">Severity</label><select id="anSev"><option value="info">Info (Blue)</option><option value="warn">Warning (Amber)</option><option value="urgent">Urgent (Red)</option></select></div>
+            <div><label for="anCity">Target City (Optional)</label><input id="anCity" placeholder="Blank = All Cities"></div>
+            <div><label for="anPlan">Target Plan</label><select id="anPlan"><option value="">All Plans</option><option value="starter">Starter</option><option value="growth">Growth</option><option value="hospital">Hospital Pro</option></select></div>
+          </div>
+          <button type="submit" class="btn btn-dark">Publish Now</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Active &amp; Past Broadcasts</h3>
+        <div id="annList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 4: HQ TEAM RBAC & AUDIT LOG (FOUNDER ONLY) -->
+  <div id="hq-team" class="wrap hidden">
+    <div class="grid2" style="align-items:start;">
+      <div class="card">
+        <h3>HQ Support &amp; Sales Team</h3>
+        <form onsubmit="createHqStaff(event)" class="section-panel mb-12">
+          <div class="grid2">
+            <div><label for="hsUser">User ID *</label><input id="hsUser" required minlength="3" placeholder="e.g. support_priya"></div>
+            <div><label for="hsName">Full Name *</label><input id="hsName" required placeholder="Priya Verma"></div>
+            <div><label for="hsRole">HQ Role</label><select id="hsRole"><option value="support_agent">Customer Support</option><option value="sales_onboarding">Sales / City Manager</option><option value="super_admin">Co-Founder (Super Admin)</option></select></div>
+            <div><label for="hsCities">Assigned Cities (comma-sep)</label><input id="hsCities" placeholder="Blank = All Cities (e.g. Indore,Ujjain)"></div>
+            <div><label for="hsPwd">Password (min 8) *</label><input id="hsPwd" type="password" required minlength="8"></div>
+            <div style="display:flex;align-items:flex-end;"><button type="submit" class="btn btn-dark" style="width:100%;">+ Add HQ Member</button></div>
+          </div>
+        </form>
+        <div id="hqStaffList"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>HQ Team Audit Log</h2>
+          <button type="button" class="btn btn-soft btn-sm" onclick="loadHqTeamAndAudit()">Refresh</button>
+        </div>
+        <div style="overflow-x:auto;max-height:440px;"><table><thead><tr><th>Time</th><th>HQ Staff</th><th>Clinic</th><th>Action &amp; Details</th></tr></thead><tbody id="hqAuditTbody"></tbody></table></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 5: SAAS PAYMENT LEDGER (FOUNDER ONLY) -->
+  <div id="hq-payments" class="wrap hidden">
+    <div class="card">
+      <div class="card-header">
+        <h2>SaaS Subscription Payments &amp; Invoices Ledger</h2>
+        <div class="flex-row">
+          <button type="button" id="hqPayCsvBtn" class="btn btn-soft btn-sm" onclick="exportHqPaymentsCsv()">Export CSV</button>
+          <button type="button" class="btn btn-soft btn-sm" onclick="loadSaasPayments()">Refresh</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead><tr><th>Invoice No</th><th>Date</th><th>Facility</th><th>Plan</th><th>Days</th><th>Mode / Ref</th><th>Amount</th><th>Receipt</th></tr></thead>
+          <tbody id="hqPayTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- RENEW & RECORD PAYMENT MODAL -->
+<div id="renewModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="renewModalTitle">
+  <div class="modal modal-sm">
+    <div class="modal-head"><h3 id="renewModalTitle">Record Renewal &amp; SaaS Invoice</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('renewModal')">Close</button></div>
+    <input type="hidden" id="rnSlug">
+    <div class="grid2 mb-8">
+      <div><label for="rnDays">Validity Days</label><input id="rnDays" type="number" value="30" min="1"></div>
+      <div><label for="rnAmt">Amount Collected (₹)</label><input id="rnAmt" type="number" value="999" min="0"></div>
+    </div>
+    <div class="grid2 mb-8">
+      <div><label for="rnGateway">Payment Mode</label><select id="rnGateway"><option value="upi">UPI</option><option value="bank">Bank Transfer</option><option value="razorpay">Razorpay</option><option value="cashfree">Cashfree</option><option value="trial">Free Trial</option></select></div>
+      <div><label for="rnRef">Txn / UTR Ref</label><input id="rnRef" placeholder="UPI Ref / Razorpay ID"></div>
+    </div>
+    <div class="mb-12"><label for="rnNotes">Notes</label><input id="rnNotes" placeholder="e.g. Monthly renewal"></div>
+    <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('renewModal')">Cancel</button><button type="button" id="rnSubmitBtn" class="btn btn-green" onclick="submitRenewalPayment()">Confirm Renewal</button></div>
+  </div>
+</div>
+
+<!-- ONBOARD / EDIT FACILITY MODAL -->
+<div id="clinicModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="cmTitle">
+  <div class="modal modal-lg">
+    <div class="modal-head">
+      <h3 id="cmTitle">Onboard Facility</h3>
+      <button type="button" class="btn btn-soft btn-xs" onclick="closeModal('clinicModal')">Close</button>
+    </div>
+    <form onsubmit="saveClinic(event)">
+      <div class="subpanel">
+        <div class="section-label">1. Identity &amp; Location</div>
+        <div class="grid3">
+          <div><label for="cSlug">Slug *</label><input id="cSlug" required pattern="[a-z0-9_-]+" placeholder="sharma-eye-indore"></div>
+          <div><label for="cType">Type</label><select id="cType"><option value="clinic">Clinic</option><option value="hospital">Hospital</option></select></div>
+          <div><label for="cOrgId">Chain / Org ID (Optional)</label><input id="cOrgId" placeholder="e.g. sharma-group"></div>
+          <div><label for="cName">Facility Name *</label><input id="cName" required></div>
+          <div><label for="cTagline">Tagline</label><input id="cTagline" placeholder="e.g. Multispecialty Eye Care"></div>
+          <div><label for="cPhone">Owner Phone</label><input id="cPhone" placeholder="98XXXXXXXX"></div>
+          <div><label for="cCity">City *</label><input id="cCity" required placeholder="Indore"></div>
+          <div><label for="cState">State / UT</label><select id="cState"></select></div>
+          <div><label for="cGst">GSTIN</label><input id="cGst"></div>
+        </div>
+        <div class="mt-8"><label for="cAddress">Address</label><input id="cAddress"></div>
+      </div>
+
+      <div class="subpanel">
+        <div class="section-label">2. Chief Doctor, Timings &amp; OPD Defaults</div>
+        <div class="grid3">
+          <div><label for="cDocName">Chief Doctor</label><input id="cDocName"></div>
+          <div><label for="cDocDegree">Degree</label><input id="cDocDegree" placeholder="MBBS, MD"></div>
+          <div><label for="cDocReg">Reg. No.</label><input id="cDocReg" placeholder="MCI / State Reg"></div>
+          <div><label for="cSpecialty">Primary Specialty</label><select id="cSpecialty"></select></div>
+          <div><label for="cPreset">Vitals Intake Preset</label><select id="cPreset"><option value="general">General</option><option value="eye">Eye</option><option value="dental">Dental</option><option value="pediatrics">Pediatrics</option><option value="gynecology">Gynecology</option><option value="orthopedics">Orthopedics</option><option value="dermatology">Dermatology</option><option value="cardiology">Cardiology</option><option value="ent">ENT</option><option value="custom">Custom</option></select></div>
+          <div><label for="cTimings">Timings</label><input id="cTimings" placeholder="10 AM - 2 PM | 5 PM - 9 PM"></div>
+          <div><label for="cFee">Default Fee (₹)</label><input id="cFee" type="number" min="0" value="300"></div>
+          <div><label for="cFuDays">Free Follow-Up Days</label><input id="cFuDays" type="number" min="0" value="0"></div>
+          <div><label for="cAvgMins">Avg Consult Mins</label><input id="cAvgMins" type="number" min="2" max="60" value="8"></div>
+          <div><label for="cTheme">Theme</label><select id="cTheme"><option value="ocean">Cobalt Ocean</option><option value="emerald">Emerald</option><option value="indigo">Indigo</option><option value="rose">Rose</option><option value="slate">Slate</option></select></div>
+          <div><label for="cRxMode">Rx Header</label><select id="cRxMode"><option value="full">Full Digital</option><option value="preprinted">Pre-Printed Pad</option></select></div>
+          <div><label for="cRxFooter">Rx Footer Note</label><input id="cRxFooter" placeholder="e.g. Valid for 7 days"></div>
+        </div>
+        <div class="flex-row mt-8" style="font-size:12px;">
+          <label class="checkbox-row mb-0"><input id="cOnline" type="checkbox" checked> Allow Online Booking</label>
+          <label class="checkbox-row mb-0"><input id="cTvHide" type="checkbox"> Privacy TV Mode (Hide Names)</label>
+        </div>
+      </div>
+
+      <div class="subpanel">
+        <div class="section-label">3. Subscription Plan &amp; Billing <span id="cSalesNote" class="muted hidden">(Locked for Sales role when editing existing facility)</span></div>
+        <div class="grid4">
+          <div><label for="cPlan">Plan Tier</label><select id="cPlan" onchange="onPlanTierChange()"><option value="starter">Starter</option><option value="growth">Growth</option><option value="hospital">Hospital Pro</option></select></div>
+          <div><label for="cPrice">Monthly Price (₹)</label><input id="cPrice" type="number" min="0" value="999"></div>
+          <div><label for="cSubEnd">Sub End Date</label><input id="cSubEnd" type="date"></div>
+          <div><label for="cGrace">Grace Days</label><input id="cGrace" type="number" min="0" value="3"></div>
+        </div>
+      </div>
+
+      <div id="cFeatBox" class="section-panel mt-10">
+        <div style="font-size:12px;font-weight:700;color:var(--slate-700);margin-bottom:6px;">Plan Feature Entitlements (Super Admin)</div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12px;">
+          <label class="checkbox-row mb-0"><input id="pfMultiDept" type="checkbox"> Multi-Department</label>
+          <label class="checkbox-row mb-0"><input id="pfProcedures" type="checkbox"> Procedure Billing</label>
+          <label class="checkbox-row mb-0"><input id="pfTvVoice" type="checkbox"> TV Voice Calling</label>
+          <label class="checkbox-row mb-0"><input id="pfPharmacy" type="checkbox"> Combined Pharm/Lab Role</label>
+          <label class="checkbox-row mb-0"><input id="pfPharmMod" type="checkbox"> Dedicated Pharmacy Portal (Pro)</label>
+          <label class="checkbox-row mb-0"><input id="pfLabMod" type="checkbox"> Dedicated Lab Portal (Pro)</label>
+          <div style="display:flex;align-items:center;gap:6px;"><label for="pfMaxDocs" class="mb-0">Max Doctors:</label><input id="pfMaxDocs" type="number" min="1" max="500" style="width:74px;padding:4px 8px;" value="10"></div>
+        </div>
+      </div>
+
+      <div class="section-panel section-panel-info mt-10">
+        <div style="font-size:12px;font-weight:700;color:var(--primary-dark);margin-bottom:6px;">Initial Clinic Admin Account</div>
+        <div class="grid3">
+          <div><label for="cAdminUser">Admin User ID</label><input id="cAdminUser" placeholder="admin"></div>
+          <div><label for="cAdminName">Admin Name</label><input id="cAdminName" placeholder="Clinic Admin"></div>
+          <div><label for="cAdminPwd">Password (min 8)</label><input id="cAdminPwd" type="password" minlength="8" placeholder="Blank when editing"></div>
+        </div>
+      </div>
+      <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('clinicModal')">Cancel</button><button id="saveClinicBtn" type="submit" class="btn btn-dark">Save Facility</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- RESET CLINIC ADMIN PASSWORD -->
+<div id="resetPwdModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="resetPwdTitle">
+  <div class="modal modal-sm">
+    <div class="modal-head"><h3 id="resetPwdTitle">Reset Clinic Admin Password</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('resetPwdModal')">Close</button></div>
+    <input type="hidden" id="rpSlug">
+    <div class="mb-8"><label for="rpUser">Clinic Admin User ID</label><input id="rpUser" required minlength="3"></div>
+    <div class="mb-8"><label for="rpPwd">New Password (min 8 chars)</label><input id="rpPwd" type="password" required minlength="8"></div>
+    <div class="mb-12"><label for="rpReason">Mandatory Ticket No. / Reason *</label><input id="rpReason" required minlength="3" placeholder="e.g. TKT-261126-A1B2 verified via owner phone"></div>
+    <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('resetPwdModal')">Cancel</button><button type="button" id="rpSubmitBtn" class="btn btn-dark" onclick="submitResetAdminPwd()">Reset &amp; Log</button></div>
+  </div>
+</div>
+
+<!-- FOUNDER HQ SETTINGS -->
+<div id="hqSettingsModal" class="modal-bg hidden" role="dialog" aria-modal="true" aria-labelledby="hqSettingsTitle">
+  <div class="modal modal-sm">
+    <div class="modal-head"><h3 id="hqSettingsTitle">Founder HQ Settings</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('hqSettingsModal')">Close</button></div>
+    <div class="mb-8"><label for="hqSupportPhone">Support Phone</label><input id="hqSupportPhone"></div>
+    <div class="mb-8"><label for="hqCurKey">Current Master Key (if rotating)</label><input id="hqCurKey" type="password"></div>
+    <div class="mb-12"><label for="hqNewKey">New Master Key (min 10 chars)</label><input id="hqNewKey" type="password" minlength="10"></div>
+    <div class="modal-foot"><button type="button" class="btn btn-soft" onclick="closeModal('hqSettingsModal')">Cancel</button><button type="button" class="btn btn-dark" onclick="saveMasterSettings()">Save</button></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+let state = {
+    token: getSessionToken(CONFIG.STORAGE.MASTER_KEY),
+    hqRole: "", hqUser: "", captchaId: "", turnstileWidgetId: null, turnstileToken: "",
+    city: "", triage: "", limit: 25, offset: 0, total: 0, clinics: [], supportPhone: "",
+    editingClinicSlug: null, clinicsInFlight: false, clinicsQueued: false, actionInFlight: false
+};
+let _hqPayments = [];
+
+function hydrateAdminIcons() {
+    document.getElementById("hqLoginMark").innerHTML = icon("shield");
+    document.getElementById("hqTopMark").innerHTML = icon("shield");
+    document.getElementById("admCapRefreshBtn").innerHTML = icon("refresh") + " Refresh";
+    document.getElementById("hqPayCsvBtn").innerHTML = icon("download") + " Export CSV";
+    document.getElementById("cState").innerHTML = buildSelectOptions(INDIAN_STATES, "", "-- Select State --");
+    document.getElementById("cSpecialty").innerHTML = buildSelectOptions(DOCTOR_SPECIALTIES, "General Physician");
+}
+
+function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
+
+async function refreshAdminCaptcha() {
+    state.turnstileToken = "";
+    if (isTurnstileEnabled()) {
+        document.getElementById("admSvgBox").classList.add("hidden");
+        document.getElementById("admTurnstileWrap").classList.remove("hidden");
+        try {
+            await loadTurnstileScript();
+            if (state.turnstileWidgetId !== null && window.turnstile) {
+                window.turnstile.reset(state.turnstileWidgetId);
+            } else if (window.turnstile) {
+                state.turnstileWidgetId = window.turnstile.render("#admTurnstileBox", {
+                    sitekey: CONFIG.SECURITY.TURNSTILE_SITE_KEY,
+                    callback: (tok) => { state.turnstileToken = tok; },
+                    "expired-callback": () => { state.turnstileToken = ""; if (window.turnstile) window.turnstile.reset(state.turnstileWidgetId); },
+                    "error-callback": () => { state.turnstileToken = ""; }
+                });
+            }
+        } catch (err) {
+            showToast(err && err.message ? err.message : "Failed to load security check.", "error");
+        }
+        return;
+    }
+    const res = await api("getCaptcha");
+    if (res.success) {
+        state.captchaId = res.captcha_id;
+        renderSafeCaptchaSvg("admCaptchaSvg", res.svg);
+        document.getElementById("admCaptchaAns").value = "";
+    } else {
+        showToast(res.message || "Failed to load security code.", "error");
+    }
+}
+
+async function handleAdminLogin(e) {
+    e.preventDefault();
+    const secret = document.getElementById("masterInput").value.trim();
+    if (!secret) { showToast("Password or Master Key is required.", "warn"); return; }
+    const turnstileTok = state.turnstileToken;
+    if (isTurnstileEnabled() && !turnstileTok) { showToast("Please complete the Cloudflare security check first.", "warn"); return; }
+    state.turnstileToken = "";
+    const username = document.getElementById("hqUserInput").value.trim() || "founder";
+    const btn = document.getElementById("admLoginBtn"); btn.disabled = true; btn.textContent = "Verifying...";
+    try {
+        const res = await api("saasLogin", { username, secret, captcha_id: state.captchaId, captcha_answer: document.getElementById("admCaptchaAns").value.trim(), turnstileToken: turnstileTok });
+        if (!res.success) { showToast(res.message || "Login failed.", "error"); refreshAdminCaptcha(); return; }
+        state.token = res.token;
+        setSessionToken(CONFIG.STORAGE.MASTER_KEY, res.token, 8 * 60 * 60 * 1000);
+        showHq();
+    } finally { btn.disabled = false; btn.textContent = "Unlock HQ"; }
+}
+
+function showHq() { document.getElementById("loginView").classList.add("hidden"); document.getElementById("hqView").classList.remove("hidden"); loadClinics(); }
+function logoutAdmin() {
+    const tokToRevoke = state.token;
+    closeAllOpenModals();
+    clearSessionToken(CONFIG.STORAGE.MASTER_KEY);
+    state.token = ""; state.hqRole = ""; state.hqUser = ""; state.clinics = []; _hqPayments = [];
+    ["clinicsTbody", "ticketsTbody", "hqPayTbody", "hqAuditTbody"].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = ""; });
+    ["annList", "hqStaffList"].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = ""; });
+    document.getElementById("hqView").classList.add("hidden");
+    document.getElementById("loginView").classList.remove("hidden");
+    refreshAdminCaptcha();
+    if (tokToRevoke) api("revokeSession", { token: tokToRevoke, kind: "admin" });
+}
+
+function switchHqTab(tab) {
+    document.querySelectorAll(".nav-tab").forEach((b) => {
+        const active = b.dataset.tab === tab;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+    });
+    ["facilities", "tickets", "broadcasts", "payments", "team"].forEach((t) => document.getElementById("hq-" + t).classList.toggle("hidden", t !== tab));
+    if (tab === "tickets") loadTickets();
+    if (tab === "broadcasts") loadAnnouncements();
+    if (tab === "payments") loadSaasPayments();
+    if (tab === "team") loadHqTeamAndAudit();
+}
+
+async function loadClinics() {
+    if (!state.token) return;
+    if (state.clinicsInFlight) { state.clinicsQueued = true; return; }
+    state.clinicsInFlight = true;
+    try {
+        const res = await api("saasListClinics", {
+            token: state.token,
+            search: document.getElementById("fSearch").value.trim(),
+            city: state.city,
+            status: document.getElementById("fStatus").value,
+            facility_type: document.getElementById("fType").value,
+            plan_tier: document.getElementById("fPlan").value,
+            sort: document.getElementById("fSort").value || "newest",
+            triage: state.triage, limit: state.limit, offset: state.offset
+        });
+        if (!res.success) { if (res.auth_error) { logoutAdmin(); return; } showToast(res.message || "Error", "error"); return; }
+        state.hqRole = res.hq_role || "super_admin"; state.hqUser = res.hq_username || "founder";
+        state.total = res.total || 0; state.clinics = res.clinics || []; state.supportPhone = res.support_phone || "";
+
+        document.getElementById("hqUserBadge").textContent = `${state.hqUser} (${state.hqRole})`;
+        document.getElementById("hqSettingsBtn").classList.toggle("hidden", state.hqRole !== "super_admin");
+        document.getElementById("teamTabBtn").classList.toggle("hidden", state.hqRole !== "super_admin");
+        document.getElementById("payTabBtn").classList.toggle("hidden", state.hqRole !== "super_admin");
+        document.getElementById("onboardBtn").classList.toggle("hidden", state.hqRole === "support_agent");
+        document.getElementById("broadcastTabBtn").classList.toggle("hidden", state.hqRole === "sales_onboarding");
+
+        const g = res.global_stats || {}, tc = res.triage_counts || {};
+        document.getElementById("tktTabBadge").textContent = tc.open_tickets || 0;
+        document.getElementById("kpiGrid").innerHTML = `
+            <div class="kpi"><div class="lbl">Facilities</div><div class="val">${g.total_facilities||0}</div></div>
+            <div class="kpi"><div class="lbl">Active Live</div><div class="val" style="color:var(--green);">${g.active_facilities||0}</div></div>
+            <div class="kpi"><div class="lbl">Clinics / Hosp</div><div class="val">${g.clinics||0} / ${g.hospitals||0}</div></div>
+            <div class="kpi"><div class="lbl">Cities</div><div class="val">${g.cities_count||0}</div></div>
+            ${g.total_mrr !== null && g.total_mrr !== undefined ? `<div class="kpi"><div class="lbl">Active MRR</div><div class="val" style="color:var(--primary);">₹${Number(g.total_mrr||0).toLocaleString(getAppLocale())}</div></div>` : ""}
+            ${g.collected_30d !== null && g.collected_30d !== undefined ? `<div class="kpi"><div class="lbl">Collected (30d)</div><div class="val" style="color:var(--green);">₹${Number(g.collected_30d||0).toLocaleString(getAppLocale())}</div></div>` : ""}`;
+
+        const triages = [
+            { k: "", label: "All Facilities", cnt: g.total_facilities || 0, col: "var(--slate-900)" },
+            { k: "expiring_7d", label: "Expiring in 7d", cnt: tc.expiring_7d || 0, col: "var(--amber)" },
+            { k: "locked_auth", label: "Locked Logins", cnt: tc.locked_auth || 0, col: "var(--red)" },
+            { k: "churn_risk", label: "Silent / Churn Risk", cnt: tc.churn_risk || 0, col: "#991b1b" },
+            { k: "onboarding_incomplete", label: "Onboarding Pending", cnt: tc.onboarding_incomplete || 0, col: "#3730a3" },
+            { k: "open_tickets", label: "With Open Tickets", cnt: tc.open_tickets || 0, col: "var(--primary)" }
+        ];
+        document.getElementById("triageBar").innerHTML = triages.map((t) => `<button type="button" class="triage-btn ${state.triage === t.k ? "active" : ""}" onclick="selectTriage('${t.k}')"><div class="muted" style="font-weight:700;text-transform:uppercase;">${t.label}</div><div style="font-size:20px;font-weight:800;color:${t.col};margin-top:2px;font-variant-numeric:tabular-nums;">${t.cnt}</div></button>`).join("");
+
+        document.getElementById("cityPills").innerHTML = `<button type="button" class="pill ${state.city === "" ? "active" : ""}" onclick="selectCity('')">All Cities</button>` +
+            (res.city_rollup || []).map((ct) => {
+                const val = ct.city === "Unspecified" ? "__unspecified__" : ct.city;
+                const isActive = state.city.toLowerCase() === val.toLowerCase() && val !== "";
+                return `<button type="button" class="pill ${isActive ? "active" : ""}" onclick="selectCity('${escapeJsAttr(val)}')">${escapeHTML(ct.city)} (${ct.active}/${ct.total})</button>`;
+            }).join("");
+
+        const base = window.location.href.split("?")[0].replace(/[^/]+$/, ""), today = getTodayIST();
+        document.getElementById("clinicsTbody").innerHTML = state.clinics.map((c) => {
+            const expired = (compareYMD(c.sub_end_date, today) ?? 0) < 0;
+            const stBadge = !c.is_active ? `<span class="badge b-amber">Paused</span>` : expired ? `<span class="badge b-red">Expired</span>` : `<span class="badge b-green">Active</span>`;
+            const q = `?c=${encodeURIComponent(c.slug)}`;
+            const hasPharm = hasHospitalModule(c, "pharmacy");
+            const hasLab = hasHospitalModule(c, "lab");
+            const proLinks = (hasPharm || hasLab) ? `<br>${hasPharm ? `<a href="${base}pharmacy.html${q}" target="_blank" rel="noopener noreferrer">Pharmacy</a>` : ""}${hasPharm && hasLab ? " • " : ""}${hasLab ? `<a href="${base}lab.html${q}" target="_blank" rel="noopener noreferrer">Lab</a>` : ""}` : "";
+            return `<tr>
+                <td><strong>${escapeHTML(c.name)}</strong><br><span class="muted">/${escapeHTML(c.slug)} • ${escapeHTML(c.city||"No City")} ${c.phone ? "• " + escapeHTML(c.phone) : ""}</span></td>
+                <td><span class="badge b-blue">${escapeHTML((c.facility_type||"clinic").toUpperCase())}</span> ${escapeHTML(c.plan_tier)}<br><span class="muted">₹${Number(c.monthly_price ?? 0)}/mo ${c.org_id ? "• Org: " + escapeHTML(c.org_id) : ""}</span></td>
+                <td style="font-size:11.5px;">Today: <strong>${c.today_visits||0}</strong> | Pts: <strong>${c.total_patients||0}</strong><br>Admin: <code>${escapeHTML(c.admin_username||"none")}</code> ${c.locked_users ? `<span class="badge b-red">${c.locked_users} Locked</span>` : ""} ${c.open_tickets ? `<span class="badge b-amber">${c.open_tickets} Tkt</span>` : ""}</td>
+                <td>${stBadge}<br><span class="muted">Till ${escapeHTML(formatDateLabel(c.sub_end_date))}</span></td>
+                <td style="font-size:11.5px;line-height:1.8;"><a href="${base}index.html${q}" target="_blank" rel="noopener noreferrer">Patient</a> • <a href="${base}index.html${q}&tv=1" target="_blank" rel="noopener noreferrer">TV</a><br><a href="${base}reception.html${q}" target="_blank" rel="noopener noreferrer">Reception</a> • <a href="${base}doctor.html${q}" target="_blank" rel="noopener noreferrer">Doctor</a>${proLinks}</td>
+                <td><div class="flex-row">
+                    ${state.hqRole !== "support_agent" ? `<button type="button" class="btn btn-soft btn-xs" onclick="editClinic('${escapeJsAttr(c.slug)}')">Edit</button><button type="button" class="btn btn-green btn-xs" onclick="openRenewModal('${escapeJsAttr(c.slug)}', ${Number(c.monthly_price ?? 999)})">Renew</button>` : `<button type="button" class="btn btn-soft btn-xs" onclick="unlockClinic('${escapeJsAttr(c.slug)}')">Unlock</button>`}
+                    <details class="more-menu">
+                        <summary>More ▾</summary>
+                        <div class="more-popover">
+                            <button type="button" onclick="copyOnboardingKit('${escapeJsAttr(c.slug)}')">Copy Onboarding Kit</button>
+                            ${state.hqRole !== "sales_onboarding" ? `<button type="button" onclick="openResetAdminPwd('${escapeJsAttr(c.slug)}','${escapeJsAttr(c.admin_username||"admin")}')">Reset Admin Pwd</button><button type="button" onclick="unlockClinic('${escapeJsAttr(c.slug)}')">Unlock Logins</button>` : ""}
+                            ${c.phone ? `<button type="button" onclick="waRenewal('${escapeJsAttr(c.phone)}','${escapeJsAttr(c.name)}','${escapeJsAttr(c.sub_end_date)}')">WhatsApp Renewal</button>` : ""}
+                            ${state.hqRole === "super_admin" ? `<button type="button" onclick="toggleClinic('${escapeJsAttr(c.slug)}')">${c.is_active ? "Pause Portal" : "Resume Portal"}</button><button type="button" style="color:var(--red);" onclick="deleteClinic('${escapeJsAttr(c.slug)}')">Delete Permanently</button>` : ""}
+                        </div>
+                    </details>
+                </div></td>
+            </tr>`;
+        }).join("") || `<tr><td colspan="6" class="muted" style="text-align:center;padding:24px;">No facilities match.</td></tr>`;
+
+        document.getElementById("pageInfo").textContent = `Showing ${state.total ? state.offset + 1 : 0}-${Math.min(state.offset + state.limit, state.total)} of ${state.total}`;
+        document.getElementById("prevBtn").disabled = state.offset <= 0;
+        document.getElementById("nextBtn").disabled = state.offset + state.limit >= state.total;
+    } finally {
+        state.clinicsInFlight = false;
+        if (state.clinicsQueued && state.token) { state.clinicsQueued = false; loadClinics(); }
+    }
+}
+
+function copyOnboardingKit(slug) {
+    const c = state.clinics.find((x) => x.slug === slug);
+    if (!c) return;
+    const base = window.location.href.split("?")[0].replace(/[^/]+$/, "");
+    const q = `?c=${encodeURIComponent(c.slug)}`;
+    const kit = `*ClinicOS Onboarding Kit — ${c.name}*\nSlug: ${c.slug}\nPatient & Booking Link: ${base}index.html${q}\nLive TV Screen: ${base}index.html${q}&tv=1\nReception Portal: ${base}reception.html${q}\nDoctor Portal: ${base}doctor.html${q}${hasHospitalModule(c, "pharmacy") ? `\nPharmacy Desk (Hospital Pro): ${base}pharmacy.html${q}` : ""}${hasHospitalModule(c, "lab") ? `\nLaboratory Portal (Hospital Pro): ${base}lab.html${q}` : ""}\nAdmin User ID: ${c.admin_username || "admin"}\nSupport: ${state.supportPhone || "-"}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(kit).then(() => showToast("Onboarding kit copied!")).catch(() => showToast("Copy failed.", "warn"));
+    } else {
+        showToast("Clipboard unavailable — copy links directly.", "info");
+    }
+}
+
+function selectTriage(k) { state.triage = k; state.offset = 0; loadClinics(); }
+function selectCity(c) { state.city = c; state.offset = 0; loadClinics(); }
+function resetFilters() { state.city = ""; state.triage = ""; state.offset = 0; document.getElementById("fSearch").value = ""; document.getElementById("fType").value = ""; document.getElementById("fPlan").value = ""; document.getElementById("fStatus").value = ""; document.getElementById("fSort").value = "newest"; loadClinics(); }
+function changePage(dir) { state.offset = Math.max(0, state.offset + dir * state.limit); loadClinics(); }
+function waRenewal(phone, name, subEnd) { openWhatsApp(phone, `Namaste from ClinicOS Support!\nYour subscription for *${name}* is valid till *${formatDateLabel(subEnd)}*. Reply here to renew seamlessly without interrupting your OPD queue.`); }
+
+const PLAN_FEATURE_DEFAULTS = {
+    starter: { multi_dept: false, procedures_billing: true, tv_voice: true, pharmacy_role: false, pharmacy_module: false, lab_module: false, max_doctors: 3, price: 999 },
+    growth:  { multi_dept: true, procedures_billing: true, tv_voice: true, pharmacy_role: false, pharmacy_module: false, lab_module: false, max_doctors: 10, price: 2499 },
+    hospital:{ multi_dept: true, procedures_billing: true, tv_voice: true, pharmacy_role: true, pharmacy_module: true, lab_module: true, max_doctors: 50, price: 4999 }
+};
+
+function applyFeatureInputs(pf, planTier = "starter") {
+    const def = PLAN_FEATURE_DEFAULTS[planTier] || PLAN_FEATURE_DEFAULTS.starter;
+    const f = pf || def;
+    document.getElementById("pfMultiDept").checked = Boolean(f.multi_dept);
+    document.getElementById("pfProcedures").checked = f.procedures_billing !== false;
+    document.getElementById("pfTvVoice").checked = f.tv_voice !== false;
+    document.getElementById("pfPharmacy").checked = Boolean(f.pharmacy_role);
+    document.getElementById("pfPharmMod").checked = f.pharmacy_module !== undefined ? Boolean(f.pharmacy_module) : Boolean(def.pharmacy_module);
+    document.getElementById("pfLabMod").checked = f.lab_module !== undefined ? Boolean(f.lab_module) : Boolean(def.lab_module);
+    document.getElementById("pfMaxDocs").value = Number(f.max_doctors ?? def.max_doctors ?? 3);
+}
+function onPlanTierChange() {
+    const tier = document.getElementById("cPlan").value;
+    const def = PLAN_FEATURE_DEFAULTS[tier] || PLAN_FEATURE_DEFAULTS.starter;
+    applyFeatureInputs(def, tier);
+    if (!state.editingClinicSlug) document.getElementById("cPrice").value = def.price;
+}
+
+function openClinicModal(c = null) {
+    state.editingClinicSlug = c ? c.slug : null;
+    document.getElementById("cmTitle").textContent = c ? `Edit ${c.name}` : "Onboard Clinic / Hospital";
+    const slugEl = document.getElementById("cSlug");
+    slugEl.value = c ? c.slug : ""; slugEl.readOnly = Boolean(c); slugEl.disabled = Boolean(c);
+    document.getElementById("cType").value = c ? c.facility_type : "clinic";
+    document.getElementById("cOrgId").value = c ? (c.org_id || "") : "";
+    document.getElementById("cName").value = c ? c.name : "";
+    document.getElementById("cTagline").value = c ? (c.tagline || "") : "";
+    document.getElementById("cPreset").value = c ? (c.specialty_preset || "general") : "general";
+    document.getElementById("cSpecialty").innerHTML = buildSelectOptions(DOCTOR_SPECIALTIES, c ? (c.specialty || "General Physician") : "General Physician");
+    document.getElementById("cCity").value = c ? (c.city || "") : "";
+    document.getElementById("cState").innerHTML = buildSelectOptions(INDIAN_STATES, c ? (c.state || "") : "", "-- Select State --");
+    document.getElementById("cPhone").value = c ? (c.phone || "") : "";
+    document.getElementById("cAddress").value = c ? (c.address || "") : "";
+    document.getElementById("cGst").value = c ? (c.gst_number || "") : "";
+    document.getElementById("cDocName").value = c ? (c.doctor_name || "") : "";
+    document.getElementById("cDocDegree").value = c ? (c.degree || "") : "";
+    document.getElementById("cDocReg").value = c ? (c.reg_no || "") : "";
+    document.getElementById("cTimings").value = c ? (c.timings || "10:00 AM - 2:00 PM | 5:00 PM - 9:00 PM") : "10:00 AM - 2:00 PM | 5:00 PM - 9:00 PM";
+    document.getElementById("cPlan").value = c ? (c.plan_tier || "starter") : "starter";
+    document.getElementById("cPrice").value = c ? (c.monthly_price ?? 999) : 999;
+    document.getElementById("cSubEnd").value = c ? c.sub_end_date : addDaysYMD(getTodayIST(), state.hqRole === "sales_onboarding" ? 15 : 30);
+    document.getElementById("cGrace").value = c ? (c.grace_days ?? 3) : 3;
+    document.getElementById("cFee").value = c ? (c.consultation_fee ?? 300) : 300;
+    document.getElementById("cFuDays").value = c ? (c.free_followup_days ?? 0) : 0;
+    document.getElementById("cAvgMins").value = c ? (c.avg_consult_mins ?? 8) : 8;
+    document.getElementById("cTheme").value = c ? (c.theme || "ocean") : "ocean";
+    document.getElementById("cRxMode").value = c ? (c.rx_header_mode || "full") : "full";
+    document.getElementById("cRxFooter").value = c ? (c.rx_footer_note || "") : "";
+    document.getElementById("cOnline").checked = c ? (c.allow_online_booking !== false) : true;
+    document.getElementById("cTvHide").checked = c ? Boolean(c.tv_hide_names) : false;
+    document.getElementById("cAdminUser").value = c ? (c.admin_username || "admin") : "admin";
+    document.getElementById("cAdminName").value = "Clinic Admin";
+    document.getElementById("cAdminPwd").value = "";
+
+    const isSuper = state.hqRole === "super_admin";
+    const lockSalesBilling = !isSuper && Boolean(c);
+    document.getElementById("cSalesNote").classList.toggle("hidden", !lockSalesBilling);
+    ["cPlan", "cPrice", "cSubEnd", "cGrace", "cAdminPwd"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = lockSalesBilling;
+    });
+    document.getElementById("cFeatBox").classList.toggle("hidden", !isSuper);
+    const tierKey = c ? (c.plan_tier || "starter") : document.getElementById("cPlan").value;
+    if (c && c.plan_features) applyFeatureInputs(c.plan_features, tierKey);
+    else applyFeatureInputs(PLAN_FEATURE_DEFAULTS[tierKey], tierKey);
+
+    document.getElementById("clinicModal").classList.remove("hidden");
+}
+function editClinic(slug) { const c = state.clinics.find((x) => x.slug === slug); if (c) openClinicModal(c); }
+async function saveClinic(e) {
+    e.preventDefault();
+    if (state.actionInFlight) return;
+    const slug = (state.editingClinicSlug || document.getElementById("cSlug").value).trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    if (slug.length < 2) { showToast("Valid clinic slug (min 2 chars) required.", "warn"); return; }
+    const adminPwd = document.getElementById("cAdminPwd").value.trim();
+    if (adminPwd && adminPwd.length < 8) { showToast("Admin password must be at least 8 characters.", "warn"); return; }
+
+    const data = {
+        slug, facility_type: document.getElementById("cType").value,
+        org_id: document.getElementById("cOrgId").value.trim(),
+        name: document.getElementById("cName").value.trim(),
+        tagline: document.getElementById("cTagline").value.trim(),
+        specialty: document.getElementById("cSpecialty").value,
+        specialty_preset: document.getElementById("cPreset").value,
+        city: document.getElementById("cCity").value.trim(),
+        state: document.getElementById("cState").value.trim(),
+        phone: document.getElementById("cPhone").value.trim(),
+        address: document.getElementById("cAddress").value.trim(),
+        gst_number: document.getElementById("cGst").value.trim(),
+        doctor_name: document.getElementById("cDocName").value.trim(),
+        degree: document.getElementById("cDocDegree").value.trim(),
+        reg_no: document.getElementById("cDocReg").value.trim(),
+        timings: document.getElementById("cTimings").value.trim(),
+        plan_tier: document.getElementById("cPlan").value,
+        monthly_price: Number(document.getElementById("cPrice").value ?? 999),
+        sub_end_date: document.getElementById("cSubEnd").value,
+        grace_days: Number(document.getElementById("cGrace").value ?? 3),
+        consultation_fee: Number(document.getElementById("cFee").value ?? 300),
+        free_followup_days: Number(document.getElementById("cFuDays").value ?? 0),
+        avg_consult_mins: Number(document.getElementById("cAvgMins").value ?? 8),
+        theme: document.getElementById("cTheme").value,
+        rx_header_mode: document.getElementById("cRxMode").value,
+        rx_footer_note: document.getElementById("cRxFooter").value.trim(),
+        allow_online_booking: document.getElementById("cOnline").checked,
+        tv_hide_names: document.getElementById("cTvHide").checked,
+        admin_username: document.getElementById("cAdminUser").value.trim(),
+        admin_full_name: document.getElementById("cAdminName").value.trim(),
+        admin_password: adminPwd
+    };
+    if (state.hqRole === "super_admin") {
+        const pharmMod = document.getElementById("pfPharmMod").checked;
+        const labMod = document.getElementById("pfLabMod").checked;
+        data.plan_features = {
+            multi_dept: document.getElementById("pfMultiDept").checked,
+            procedures_billing: document.getElementById("pfProcedures").checked,
+            tv_voice: document.getElementById("pfTvVoice").checked,
+            pharmacy_role: document.getElementById("pfPharmacy").checked || pharmMod || labMod,
+            pharmacy_module: pharmMod,
+            lab_module: labMod,
+            max_doctors: Math.max(Number(document.getElementById("pfMaxDocs").value || 3), 1)
+        };
+    }
+
+    state.actionInFlight = true;
+    const btn = document.getElementById("saveClinicBtn"); btn.disabled = true;
+    try {
+        const res = await api("saasUpsertClinic", { token: state.token, data });
+        showToast(res.message || "Saved", res.success ? "success" : "error");
+        if (res.success) { closeModal("clinicModal"); loadClinics(); }
+    } finally { state.actionInFlight = false; btn.disabled = false; }
+}
+
+function openResetAdminPwd(slug, uname) { document.getElementById("rpSlug").value = slug; document.getElementById("rpUser").value = uname || "admin"; document.getElementById("rpPwd").value = ""; document.getElementById("rpReason").value = ""; document.getElementById("resetPwdModal").classList.remove("hidden"); }
+async function submitResetAdminPwd() {
+    if (state.actionInFlight) return;
+    const uname = document.getElementById("rpUser").value.trim();
+    const pwd = document.getElementById("rpPwd").value.trim();
+    const reason = document.getElementById("rpReason").value.trim();
+    if (uname.length < 3) { showToast("Admin User ID (min 3 chars) required.", "warn"); return; }
+    if (pwd.length < 8) { showToast("New password must be at least 8 characters.", "warn"); return; }
+    if (reason.length < 3) { showToast("Verification reason / ticket number is mandatory.", "warn"); return; }
+    state.actionInFlight = true;
+    const btn = document.getElementById("rpSubmitBtn"); btn.disabled = true;
+    try {
+        const res = await api("saasResetAdminPassword", { token: state.token, slug: document.getElementById("rpSlug").value, username: uname, new_password: pwd, reason });
+        showToast(res.message || "Done", res.success ? "success" : "error");
+        if (res.success) { closeModal("resetPwdModal"); loadClinics(); }
+    } finally { state.actionInFlight = false; btn.disabled = false; }
+}
+function openRenewModal(slug, price) {
+    document.getElementById("rnSlug").value = slug;
+    document.getElementById("rnDays").value = state.hqRole === "sales_onboarding" ? 15 : 30;
+    document.getElementById("rnAmt").value = state.hqRole === "sales_onboarding" ? 0 : (price ?? 999);
+    document.getElementById("rnGateway").value = state.hqRole === "sales_onboarding" ? "trial" : "upi";
+    document.getElementById("rnRef").value = ""; document.getElementById("rnNotes").value = "";
+    document.getElementById("renewModal").classList.remove("hidden");
+}
+async function submitRenewalPayment() {
+    if (state.actionInFlight) return;
+    const days = Number(document.getElementById("rnDays").value || 0);
+    const amt = Number(document.getElementById("rnAmt").value ?? 0);
+    if (days < 1) { showToast("Validity days must be at least 1.", "warn"); return; }
+    if (amt < 0) { showToast("Amount cannot be negative.", "warn"); return; }
+    state.actionInFlight = true;
+    const btn = document.getElementById("rnSubmitBtn"); btn.disabled = true;
+    try {
+        const res = await api("saasExtendSub", { token: state.token, slug: document.getElementById("rnSlug").value, days, amount: amt, gateway: document.getElementById("rnGateway").value, payment_ref: document.getElementById("rnRef").value.trim(), notes: document.getElementById("rnNotes").value.trim() });
+        showToast(res.message || "Done", res.success ? "success" : "error");
+        if (res.success) { closeModal("renewModal"); loadClinics(); }
+    } finally { state.actionInFlight = false; btn.disabled = false; }
+}
+
+async function loadSaasPayments() {
+    const res = await api("saasListPayments", { token: state.token, limit: 200 });
+    if (!res.success) {
+        if (res.auth_error) { logoutAdmin(); return; }
+        showToast(res.message || "Failed to load payments.", "error");
+        return;
+    }
+    _hqPayments = res.payments || [];
+    document.getElementById("hqPayTbody").innerHTML = _hqPayments.map((p, idx) => `<tr>
+        <td><code>${escapeHTML(p.invoice_no)}</code></td><td>${escapeHTML(formatDateTimeIST(p.paid_at))}</td>
+        <td><strong>${escapeHTML(p.clinic_name || p.slug)}</strong></td><td>${escapeHTML((p.plan_tier||"").toUpperCase())}</td>
+        <td>+${p.days_added}d</td><td>${escapeHTML((p.gateway||"").toUpperCase())} ${p.gateway_payment_id ? "• " + escapeHTML(p.gateway_payment_id) : ""}</td>
+        <td><strong>₹${Number(p.amount||0)}</strong></td>
+        <td><button type="button" class="btn btn-soft btn-xs" onclick="printHqPaymentInvoice(${idx})">Invoice</button></td>
+    </tr>`).join("") || `<tr><td colspan="8" class="muted" style="text-align:center;padding:20px;">No payments recorded yet.</td></tr>`;
+}
+function exportHqPaymentsCsv() {
+    if (!_hqPayments.length) { showToast("No payment records to export.", "info"); return; }
+    const headers = ["Invoice No", "Paid At", "Slug", "Facility Name", "City", "GSTIN", "Plan", "Days Added", "Gateway", "Txn Ref", "Amount", "Notes", "Recorded By"];
+    const lines = [headers.map(csvEscape).join(",")];
+    _hqPayments.forEach((p) => {
+        lines.push([p.invoice_no, formatDateTimeIST(p.paid_at), p.slug, p.clinic_name || "", p.city || "", p.gst_number || "", p.plan_tier || "", p.days_added || 0, p.gateway || "", p.gateway_payment_id || "", p.amount || 0, p.notes || "", p.recorded_by || ""].map(csvEscape).join(","));
+    });
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = `clinicos_saas_payments_${getTodayIST()}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
+}
+function printHqPaymentInvoice(idx) {
+    const p = _hqPayments[idx];
+    if (!p) return;
+    const matched = state.clinics.find((c) => c.slug === p.slug);
+    const clinicInfo = matched || { name: p.clinic_name || p.slug, city: p.city || "", gst_number: p.gst_number || "" };
+    printSaasInvoice(p, clinicInfo);
+}
+async function toggleClinic(slug) {
+    if (state.actionInFlight) return;
+    state.actionInFlight = true;
+    try {
+        const res = await api("saasToggleClinic", { token: state.token, slug });
+        showToast(res.message || "Done", res.success ? "success" : "error");
+        if (res.success) loadClinics();
+    } finally { state.actionInFlight = false; }
+}
+async function unlockClinic(slug) {
+    if (state.actionInFlight) return;
+    state.actionInFlight = true;
+    try {
+        const res = await api("saasUnlockClinic", { token: state.token, slug });
+        showToast(res.message || "Done", res.success ? "success" : "error");
+        if (res.success) loadClinics();
+    } finally { state.actionInFlight = false; }
+}
+async function deleteClinic(slug) {
+    if (state.actionInFlight) return;
+    const ok = await showConfirmModal({
+        title: "Permanently Delete Facility",
+        message: `DANGER: This permanently deletes '${slug}' and ALL its patients, visits, prescriptions, and financial records.`,
+        confirmText: "Delete Permanently",
+        danger: true,
+        requireMatch: slug,
+        matchPlaceholder: slug
+    });
+    if (!ok) return;
+    state.actionInFlight = true;
+    try {
+        const res = await api("saasDeleteClinic", { token: state.token, slug });
+        showToast(res.message || "Done", res.success ? "success" : "error");
+        if (res.success) loadClinics();
+    } finally { state.actionInFlight = false; }
+}
+
+// TICKETS
+async function loadTickets() {
+    const res = await api("saasManageTickets", { token: state.token, action: "list", payload: { status: document.getElementById("tkFilter").value } });
+    if (!res.success) {
+        if (res.auth_error) { logoutAdmin(); return; }
+        showToast(res.message || "Failed to load tickets.", "error");
+        return;
+    }
+    document.getElementById("ticketsTbody").innerHTML = (res.tickets || []).map((t) => `<tr>
+        <td><strong>${escapeHTML(t.ticket_no)}</strong><br><span class="badge ${t.priority === "urgent" ? "b-red" : "b-blue"}">${escapeHTML(t.priority)}</span></td>
+        <td><strong>${escapeHTML(t.clinic_name)}</strong><br><span class="muted">/${escapeHTML(t.slug)} • ${escapeHTML(t.city||"")}</span></td>
+        <td><code>${escapeHTML(t.raised_by_username)}</code> (${escapeHTML(t.raised_by_role)})</td>
+        <td><strong>${escapeHTML(t.subject)}</strong><br><span class="muted">${escapeHTML(t.description||"")}</span>${t.resolution_note ? `<div style="font-size:11.5px;color:var(--green);margin-top:3px;">Note: ${escapeHTML(t.resolution_note)}</div>` : ""}</td>
+        <td><span class="badge ${t.status === "resolved" ? "b-green" : t.status === "in_progress" ? "b-blue" : "b-amber"}">${escapeHTML(t.status)}</span></td>
+        <td><div class="flex-row">
+            ${t.status === "open" ? `<button type="button" class="btn btn-soft btn-xs" onclick="updateTicketStatus('${escapeJsAttr(t.id)}','in_progress')">In Progress</button>` : ""}
+            ${t.status !== "resolved" && t.status !== "closed" ? `<button type="button" class="btn btn-green btn-xs" onclick="updateTicketStatus('${escapeJsAttr(t.id)}','resolved')">Resolve</button>` : ""}
+            ${t.status === "resolved" ? `<button type="button" class="btn btn-soft btn-xs" onclick="updateTicketStatus('${escapeJsAttr(t.id)}','closed')">Close</button>` : ""}
+        </div></td>
+    </tr>`).join("") || `<tr><td colspan="6" class="muted" style="text-align:center;padding:20px;">No support tickets.</td></tr>`;
+}
+async function updateTicketStatus(id, targetStatus) {
+    if (state.actionInFlight) return;
+    const note = await showPromptModal({
+        title: targetStatus === "resolved" ? "Resolve Support Ticket" : "Update Ticket to In Progress",
+        message: "Record an internal / clinic-visible note for this ticket.",
+        label: "Ticket Note",
+        placeholder: targetStatus === "resolved" ? "e.g. Verified GSTIN & reset password" : "e.g. Investigating with clinic admin",
+        required: targetStatus === "resolved",
+        confirmText: targetStatus === "resolved" ? "Mark Resolved" : "Mark In Progress"
+    });
+    if (note === null) return;
+    state.actionInFlight = true;
+    try {
+        const res = await api("saasManageTickets", { token: state.token, action: "update", payload: { ticket_id: id, status: targetStatus, resolution_note: note } });
+        showToast(res.message || "Updated", res.success ? "success" : "error");
+        if (res.success) { loadTickets(); loadClinics(); }
+    } finally { state.actionInFlight = false; }
+}
+
+// BROADCASTS
+async function loadAnnouncements() {
+    const res = await api("saasManageAnnouncements", { token: state.token, action: "list" });
+    if (!res.success) {
+        if (res.auth_error) { logoutAdmin(); return; }
+        showToast(res.message || "Failed to load broadcasts.", "error");
+        return;
+    }
+    document.getElementById("annList").innerHTML = (res.announcements || []).map((a) => `<div class="flex-between" style="padding:8px 0;border-bottom:1px solid var(--border);font-size:12.5px;">
+        <div><strong>${escapeHTML(a.title)}</strong> <span class="badge ${a.is_active ? "b-green" : "b-red"}">${a.is_active ? "LIVE" : "OFF"}</span> ${a.target_city ? `<span class="badge b-slate">${escapeHTML(a.target_city)}</span>` : ""} ${a.target_plan ? `<span class="badge b-blue">${escapeHTML(a.target_plan)}</span>` : ""}<div class="muted">${escapeHTML(a.message)}</div></div>
+        <button type="button" class="btn btn-soft btn-xs" onclick="toggleAnn('${escapeJsAttr(a.id)}')">${a.is_active ? "Stop" : "Show"}</button>
+    </div>`).join("") || `<div class="muted">No broadcasts yet.</div>`;
+}
+async function createAnnouncement(e) {
+    e.preventDefault();
+    const res = await api("saasManageAnnouncements", { token: state.token, action: "create", payload: { title: document.getElementById("anTitle").value.trim(), message: document.getElementById("anMsg").value.trim(), severity: document.getElementById("anSev").value, target_city: document.getElementById("anCity").value.trim(), target_plan: document.getElementById("anPlan").value.trim() } });
+    showToast(res.message || "Published", res.success ? "success" : "error");
+    if (res.success) { e.target.reset(); loadAnnouncements(); }
+}
+async function toggleAnn(id) {
+    if (state.actionInFlight) return;
+    state.actionInFlight = true;
+    try {
+        const res = await api("saasManageAnnouncements", { token: state.token, action: "toggle", payload: { id } });
+        showToast(res.message || "Updated", res.success ? "success" : "error");
+        if (res.success) loadAnnouncements();
+    } finally { state.actionInFlight = false; }
+}
+
+// HQ TEAM & AUDIT
+async function loadHqTeamAndAudit() {
+    const sRes = await api("saasManageStaff", { token: state.token, action: "list" });
+    if (sRes.success) {
+        document.getElementById("hqStaffList").innerHTML = (sRes.staff || []).map((s) => `<div class="flex-between" style="padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;">
+            <div><strong>${escapeHTML(s.full_name)}</strong> (<code>${escapeHTML(s.username)}</code>) <span class="badge b-blue">${escapeHTML(s.role)}</span> ${Array.isArray(s.assigned_cities) && s.assigned_cities.length ? `<span class="badge b-slate">${escapeHTML(s.assigned_cities.join(", "))}</span>` : `<span class="muted">All Cities</span>`} ${!s.is_active ? `<span class="badge b-red">Off</span>` : ""}</div>
+            <div class="flex-row"><button type="button" class="btn btn-soft btn-xs" onclick="resetHqStaffPwd('${escapeJsAttr(s.id)}','${escapeJsAttr(s.username)}')">Reset Pwd</button><button type="button" class="btn btn-soft btn-xs" onclick="toggleHqStaff('${escapeJsAttr(s.id)}')">${s.is_active ? "Disable" : "Enable"}</button></div>
+        </div>`).join("") || `<div class="muted">No HQ staff members yet.</div>`;
+    } else {
+        if (sRes.auth_error) { logoutAdmin(); return; }
+        showToast(sRes.message || "Failed to load HQ team.", "error");
+    }
+    const aRes = await api("saasGetHqAuditLog", { token: state.token, limit: 60 });
+    if (aRes.success) {
+        document.getElementById("hqAuditTbody").innerHTML = (aRes.logs || []).map((l) => `<tr><td>${escapeHTML(formatDateTimeIST(l.created_at))}</td><td><code>${escapeHTML(l.actor_username)}</code></td><td>${escapeHTML(l.slug || "HQ")}</td><td><strong>${escapeHTML(l.action)}</strong><div class="mt-6">${formatAuditDetailsHtml(l.details || {})}</div></td></tr>`).join("");
+    } else {
+        showToast(aRes.message || "Failed to load HQ audit log.", "error");
+    }
+}
+async function createHqStaff(e) {
+    e.preventDefault();
+    const uname = document.getElementById("hsUser").value.trim();
+    const pwd = document.getElementById("hsPwd").value.trim();
+    if (uname.length < 3) { showToast("User ID must be at least 3 characters.", "warn"); return; }
+    if (pwd.length < 8) { showToast("Password must be at least 8 characters.", "warn"); return; }
+    const res = await api("saasManageStaff", { token: state.token, action: "create", payload: { username: uname, full_name: document.getElementById("hsName").value.trim(), role: document.getElementById("hsRole").value, assigned_cities: document.getElementById("hsCities").value.trim(), password: pwd } });
+    showToast(res.message || "Created", res.success ? "success" : "error");
+    if (res.success) { e.target.reset(); loadHqTeamAndAudit(); }
+}
+async function toggleHqStaff(id) {
+    if (state.actionInFlight) return;
+    state.actionInFlight = true;
+    try {
+        const res = await api("saasManageStaff", { token: state.token, action: "toggle_active", payload: { staff_id: id } });
+        showToast(res.message || "Updated", res.success ? "success" : "error");
+        if (res.success) loadHqTeamAndAudit();
+    } finally { state.actionInFlight = false; }
+}
+async function resetHqStaffPwd(id, uname) {
+    const np = await showPromptModal({
+        title: `Reset HQ Password — ${uname}`,
+        message: "All existing HQ sessions for this user will be revoked.",
+        label: "New Password (min 8 chars)",
+        inputType: "password",
+        minLength: 8,
+        confirmText: "Reset Password"
+    });
+    if (!np) return;
+    const res = await api("saasManageStaff", { token: state.token, action: "reset_password", payload: { staff_id: id, new_password: np } });
+    showToast(res.message || "Done", res.success ? "success" : "error");
+}
+
+function openMasterSettings() { document.getElementById("hqSupportPhone").value = state.supportPhone || ""; document.getElementById("hqCurKey").value = ""; document.getElementById("hqNewKey").value = ""; document.getElementById("hqSettingsModal").classList.remove("hidden"); }
+async function saveMasterSettings() {
+    const curK = document.getElementById("hqCurKey").value.trim();
+    const newK = document.getElementById("hqNewKey").value.trim();
+    const supPhone = document.getElementById("hqSupportPhone").value.trim();
+    if (newK && (!curK || newK.length < 10)) {
+        showToast("Rotating Master Key requires your current key and a new key of min 10 chars.", "warn");
+        return;
+    }
+    const res = await api("saasUpdateMasterConfig", { token: state.token, current_secret: curK, new_secret: newK || null, support_phone: supPhone });
+    showToast(res.message || "Saved", res.success ? "success" : "error");
+    if (res.success) {
+        state.supportPhone = supPhone;
+        closeModal("hqSettingsModal");
+    }
+}
+
+window.addEventListener("pageshow", (ev) => {
+    if (ev.persisted) {
+        const tok = getSessionToken(CONFIG.STORAGE.MASTER_KEY);
+        if (!tok && state.token) { logoutAdmin(); return; }
+        if (tok) loadClinics();
+    }
+});
+
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+        ["renewModal", "clinicModal", "resetPwdModal", "hqSettingsModal"].forEach(closeModal);
+    }
+});
+
+window.addEventListener("DOMContentLoaded", () => {
+    hydrateAdminIcons();
+    initOfflineBanner();
+    ["renewModal", "clinicModal", "resetPwdModal", "hqSettingsModal"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener("click", (e) => { if (e.target === el) closeModal(id); });
+    });
+    initInactivityAutoLock(() => { if (state.token) logoutAdmin(); }, 15 * 60 * 1000);
+    if (state.token) showHq();
+    else refreshAdminCaptcha();
+});
+</script>
+</body>
+</html>

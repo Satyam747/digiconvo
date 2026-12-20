@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0369a1">
+  <meta name="description" content="ClinicOS Hospital Pro Dedicated Pathology, Specimen Barcoding, Analyte Result Entry & Diagnostic Lab Portal">
+  <title>Hospital Pro — Pathology & Diagnostic Lab</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<div id="offlineBanner" class="offline-bar hidden">Offline — Lab sample updates and verification require internet connection.</div>
+
+<!-- LOGIN GATE -->
+<div id="loginView" class="login-wrap">
+  <div class="card login-card">
+    <div style="text-align:center;margin-bottom:18px;">
+      <span class="badge b-blue" style="margin-bottom:8px;">HOSPITAL PRO • LABORATORY PORTAL</span>
+      <h2 id="loginClinicTitle" style="margin:6px 0 4px;">ClinicOS Diagnostic Lab</h2>
+      <div class="muted">Sign in with Lab Technician, Pharmacy/Lab, or Clinic Admin account</div>
+    </div>
+    <div id="loginMsg" class="alert a-red hidden" style="margin-bottom:12px;"></div>
+    <form onsubmit="handleLabLogin(event)">
+      <label for="loginUser">User ID</label>
+      <input type="text" id="loginUser" required placeholder="e.g. labtech1 or admin" autocomplete="username">
+      <label for="loginPwd">Password</label>
+      <input type="password" id="loginPwd" required placeholder="Enter password" autocomplete="current-password">
+      <div id="captchaContainer" style="margin:10px 0;"></div>
+      <button type="submit" id="loginBtn" class="btn" style="width:100%;padding:11px;margin-top:4px;">Sign In to Laboratory Portal</button>
+    </form>
+    <div class="muted" style="text-align:center;margin-top:14px;">
+      <a href="#" onclick="goPortal('reception.html');return false;">Reception Portal</a> &nbsp;•&nbsp;
+      <a href="#" onclick="goPortal('pharmacy.html');return false;">Pharmacy Desk</a> &nbsp;•&nbsp;
+      <a href="#" onclick="goPortal('index.html');return false;">Patient Display</a>
+    </div>
+  </div>
+</div>
+
+<!-- PLAN LOCK / UPGRADE GATE -->
+<div id="planLockView" class="wrap hidden">
+  <div class="card plan-lock-card">
+    <span class="badge b-amber" style="margin-bottom:10px;">HOSPITAL PRO MODULE LOCKED</span>
+    <h2 id="lockClinicName" style="margin:4px 0 8px;">Dedicated Laboratory Portal Unavailable</h2>
+    <p class="muted" id="lockMessage" style="margin-bottom:18px;">
+      The dedicated Pathology, Specimen Barcoding, Structured Analyte Entry & NABL-style Lab Reporting Portal is included exclusively in the <strong>ClinicOS Hospital Pro</strong> plan.
+    </p>
+    <div class="flex-row" style="justify-content:center;gap:10px;">
+      <button type="button" class="btn" onclick="goPortal('reception.html')">Return to Reception Portal</button>
+      <button type="button" class="btn btn-soft" onclick="labLogout(true)">Sign Out</button>
+    </div>
+    <div class="muted" id="lockSupportPhone" style="margin-top:16px;"></div>
+  </div>
+</div>
+
+<!-- MAIN LAB PORTAL -->
+<div id="appView" class="hidden">
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div>
+        <h1 id="topClinicName">Diagnostic Laboratory</h1>
+        <div class="muted" id="topMeta">Loading...</div>
+      </div>
+      <span class="badge b-blue" id="topRoleBadge">Lab Tech</span>
+    </div>
+    <div class="topbar-actions">
+      <a id="topRecLink" href="#" class="btn btn-soft btn-sm hidden">Reception</a>
+      <a id="topDocLink" href="#" class="btn btn-soft btn-sm hidden">Doctor</a>
+      <a id="topPharmLink" href="#" class="btn btn-soft btn-sm hidden">Pharmacy Desk</a>
+      <button type="button" class="btn btn-amber btn-sm" onclick="openTicketModal()">Need Help?</button>
+      <details class="more-menu">
+        <summary>Account ▾</summary>
+        <div class="more-popover">
+          <button type="button" onclick="openPasswordModal()">Change Password</button>
+          <button type="button" class="danger" onclick="labLogout(true)">Sign Out</button>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="sysAnns" style="margin-bottom:12px;"></div>
+
+    <!-- KPI STRIP -->
+    <div class="kpi-row">
+      <div class="kpi k-amber" style="cursor:pointer;" onclick="jumpWorklistFilter('opd_advised')">
+        <div class="kpi-val" id="kOpdAdvised">0</div>
+        <div class="kpi-lbl">OPD Tests Advised (Unbilled)</div>
+      </div>
+      <div class="kpi" style="cursor:pointer;" onclick="jumpWorklistFilter('ordered')">
+        <div class="kpi-val" id="kOrdered">0</div>
+        <div class="kpi-lbl">Awaiting Sample Collection</div>
+      </div>
+      <div class="kpi" style="cursor:pointer;" onclick="jumpWorklistFilter('in_lab')">
+        <div class="kpi-val" id="kInLab">0</div>
+        <div class="kpi-lbl">Collected / Processing</div>
+      </div>
+      <div class="kpi k-green" style="cursor:pointer;" onclick="jumpWorklistFilter('verified')">
+        <div class="kpi-val" id="kVerified">0</div>
+        <div class="kpi-lbl" id="kCritSub">Verified Ready (0 Critical)</div>
+      </div>
+      <div class="kpi" style="cursor:pointer;" onclick="switchLabTab('reports')">
+        <div class="kpi-val" id="kRevenue">₹0</div>
+        <div class="kpi-lbl" id="kDueSub">Lab Revenue Today (Due ₹0)</div>
+      </div>
+    </div>
+
+    <!-- TABS -->
+    <div class="nav-tabs" role="tablist">
+      <button type="button" class="nav-tab active" data-ltab="worklist" onclick="switchLabTab('worklist')">Lab Worklist & Results</button>
+      <button type="button" class="nav-tab" data-ltab="reports" onclick="switchLabTab('reports')">Reports Archive & Billing</button>
+      <button type="button" class="nav-tab" data-ltab="catalog" onclick="switchLabTab('catalog')">Test Catalog & Ref Ranges</button>
+      <button type="button" class="nav-tab" data-ltab="analytics" onclick="switchLabTab('analytics')">TAT & Load Monitor</button>
+    </div>
+
+    <!-- TAB 1: WORKLIST & RESULT ENTRY -->
+    <div id="tabWorklist">
+      <div class="worklist-split">
+        <!-- LEFT WORKLIST -->
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Specimen & Order Queue</h2>
+            <button type="button" class="btn btn-green btn-sm" onclick="openNewOrderModal()">+ Walk-In Lab Order</button>
+          </div>
+          <div class="grid3" style="margin-bottom:8px;">
+            <input type="date" id="wDateFilter" onchange="onLabDateChange()" aria-label="Worklist date">
+            <select id="wCatFilter" onchange="renderWorklist()" aria-label="Filter by test category">
+              <option value="">All Categories</option>
+            </select>
+            <select id="wSort" onchange="renderWorklist()" aria-label="Sort lab queue">
+              <option value="priority_first">Sort: STAT / Urgent First</option>
+              <option value="status_flow">Sort: Pending Stage First</option>
+              <option value="newest">Sort: Newest Orders</option>
+              <option value="oldest">Sort: Oldest Waiting</option>
+            </select>
+          </div>
+          <input type="text" id="wSearch" placeholder="Search Order No, Barcode, Patient, UHID, Test..." oninput="renderWorklist()" style="margin-bottom:8px;">
+          <div class="pills" id="wPills"></div>
+          <div id="wQueueList" style="max-height:660px;overflow-y:auto;"></div>
+        </div>
+
+        <!-- RIGHT: RESULT ENTRY & REPORT WORKBENCH -->
+        <div class="card" id="labWorkbenchCard">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" id="lwTitle">Select a Lab Order or Register an OPD Advice</h2>
+              <div class="muted" id="lwSub">Structured reference intervals automatically flag LOW / HIGH / CRITICAL results</div>
+            </div>
+            <div class="flex-row" id="lwTopActions"></div>
+          </div>
+
+          <div id="lwBody">
+            <div class="muted" style="text-align:center;padding:42px 16px;">
+              Select an order from the left worklist to collect specimen barcode, enter analyte values, verify & print A4 diagnostic report.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: REPORTS ARCHIVE & BILLING -->
+    <div id="tabReports" class="hidden">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Diagnostic Orders Archive, Billing & TAT Summary</h2>
+          <div class="flex-row">
+            <button type="button" class="btn btn-soft btn-sm" onclick="exportLabCsv()">Export CSV</button>
+            <button type="button" class="btn btn-sm" onclick="loadLabReports()">Refresh</button>
+          </div>
+        </div>
+        <div class="grid4" style="margin-bottom:10px;">
+          <input type="date" id="rFrom" aria-label="From date">
+          <input type="date" id="rTo" aria-label="To date">
+          <select id="rStatus" onchange="loadLabReports()">
+            <option value="">All Order Statuses</option>
+            <option value="ordered">Ordered</option>
+            <option value="sample_collected">Sample Collected</option>
+            <option value="processing">Processing</option>
+            <option value="verified">Verified Ready</option>
+            <option value="delivered">Delivered</option>
+            <option value="critical">Critical Value Flagged</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+          <select id="rPriority" onchange="loadLabReports()">
+            <option value="">All Priorities</option>
+            <option value="stat">STAT</option>
+            <option value="urgent">Urgent</option>
+            <option value="routine">Routine</option>
+          </select>
+        </div>
+        <div class="grid4" style="margin-bottom:12px;">
+          <input type="text" id="rSearch" placeholder="Order No, Barcode, Patient, UHID..." onkeydown="if(event.key==='Enter')loadLabReports()">
+          <select id="rCat" onchange="loadLabReports()">
+            <option value="">All Categories</option>
+          </select>
+          <select id="rSort" onchange="loadLabReports()">
+            <option value="newest">Sort: Newest First</option>
+            <option value="priority_first">Sort: STAT / Urgent First</option>
+            <option value="oldest">Sort: Oldest First</option>
+          </select>
+          <button type="button" class="btn btn-dark" onclick="loadLabReports()">Search Orders</button>
+        </div>
+        <div class="kpi-row" id="reportsSummaryRow" style="margin-bottom:12px;"></div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Order / Barcode</th>
+                <th>Patient & Ref Doctor</th>
+                <th>Tests & Priority</th>
+                <th>Sample / TAT Stage</th>
+                <th>Billing & Due</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="reportsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: TEST CATALOG & ANALYTE RANGES -->
+    <div id="tabCatalog" class="hidden">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Diagnostic Test Catalog & Reference Intervals</h2>
+          <div class="flex-row">
+            <button type="button" class="btn btn-soft btn-sm" onclick="openLabCatalogImport()">Import CSV / Excel</button>
+            <button type="button" class="btn btn-soft btn-sm" onclick="exportLabCatalogCsv()">Export Catalog CSV</button>
+            <button type="button" class="btn btn-green btn-sm" onclick="openTestCatalogModal()">+ Add New Diagnostic Test</button>
+          </div>
+        </div>
+        <div class="grid3" style="margin-bottom:12px;">
+          <input type="text" id="catSearch" placeholder="Search test code or name..." oninput="renderCatalogTable()">
+          <select id="catFilter" onchange="renderCatalogTable()">
+            <option value="">All Categories</option>
+          </select>
+          <select id="catSampleFilter" onchange="renderCatalogTable()">
+            <option value="">All Specimen Types</option>
+          </select>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Code & Test Name</th>
+                <th>Category</th>
+                <th>Specimen & Tube Color</th>
+                <th>Price / TAT</th>
+                <th>Analyte Params</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="catalogTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: TAT & OVERDUE MONITOR -->
+    <div id="tabAnalytics" class="hidden">
+      <div class="grid2">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Active Overdue Samples (TAT Exceeded)</h2>
+            <span class="badge b-red" id="overdueBadge">0 Overdue</span>
+          </div>
+          <div id="overdueList"></div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Workload by Diagnostic Category</h2>
+          </div>
+          <div id="catBreakdownList"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- MODAL: NEW WALK-IN OR OPD REGISTRATION LAB ORDER -->
+<div id="newOrderModal" class="modal-bg hidden">
+  <div class="modal modal-lg">
+    <div class="card-header">
+      <h3 class="card-title" id="ordModalTitle">Register Lab Order</h3>
+      <button type="button" class="btn btn-soft btn-xs" onclick="closeModal('newOrderModal')">Close</button>
+    </div>
+    <form onsubmit="submitNewLabOrder(event)">
+      <div class="section-panel" style="margin-bottom:10px;">
+        <div class="grid4">
+          <div>
+            <label for="ordPtLookup">Find Patient (UHID / Phone)</label>
+            <div class="input-group">
+              <input type="text" id="ordPtLookup" placeholder="Search UHID / phone..." onkeydown="if(event.key==='Enter'){event.preventDefault();searchLabPatient();}">
+              <button type="button" class="btn btn-soft btn-sm" onclick="searchLabPatient()">Find</button>
+            </div>
+          </div>
+          <div>
+            <label for="ordPtName">Patient Name *</label>
+            <input type="text" id="ordPtName" required placeholder="Full Name">
+          </div>
+          <div>
+            <label for="ordPtPhone">Phone</label>
+            <input type="tel" id="ordPtPhone" placeholder="10-digit mobile">
+          </div>
+          <div>
+            <label for="ordDocName">Referring Doctor</label>
+            <input type="text" id="ordDocName" placeholder="Self / Walk-In or Doctor">
+          </div>
+        </div>
+        <div id="ordPtMatches" class="pills" style="margin-top:4px;margin-bottom:0;"></div>
+        <div class="grid4">
+          <div>
+            <label for="ordPtAge">Age</label>
+            <input type="text" id="ordPtAge" placeholder="32">
+          </div>
+          <div>
+            <label for="ordPtGender">Gender</label>
+            <select id="ordPtGender"><option value="M">Male</option><option value="F">Female</option><option value="O">Other</option></select>
+          </div>
+          <div>
+            <label for="ordPriority">Urgency / Priority</label>
+            <select id="ordPriority"><option value="routine">Routine</option><option value="urgent">Urgent</option><option value="stat">STAT (Emergency)</option></select>
+          </div>
+          <div>
+            <label for="ordBarcode">Custom Barcode (Optional)</label>
+            <input type="text" id="ordBarcode" placeholder="Auto = LAB-YYMMDD-...">
+          </div>
+        </div>
+      </div>
+
+      <label>Select Diagnostic Tests from Catalog *</label>
+      <div class="grid2" style="margin-bottom:6px;">
+        <input type="text" id="ordTestFilter" placeholder="Filter tests by code or name..." oninput="renderOrderTestPicker()">
+        <div class="input-group">
+          <input type="text" id="ordCustomTestName" placeholder="Or add custom unlisted test name...">
+          <input type="number" id="ordCustomTestPrice" min="0" value="0" style="width:90px;" placeholder="₹">
+          <button type="button" class="btn btn-soft btn-sm" onclick="addCustomTestToOrder()">+ Add</button>
+        </div>
+      </div>
+      <div id="ordCatalogPicker" style="max-height:210px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--r-sm);padding:8px;margin-bottom:10px;"></div>
+      <div id="ordSelectedSummary" class="pills" style="margin-bottom:8px;"></div>
+
+      <div class="grid4">
+        <div>
+          <label for="ordFee">Gross Fee (₹)</label>
+          <input type="number" id="ordFee" min="0" step="0.01" value="0" oninput="recalcOrderBilling()">
+        </div>
+        <div>
+          <label for="ordDisc">Discount (₹)</label>
+          <input type="number" id="ordDisc" min="0" step="0.01" value="0" oninput="recalcOrderBilling()">
+        </div>
+        <div>
+          <label for="ordPayMode">Payment Mode</label>
+          <select id="ordPayMode" onchange="recalcOrderBilling(true)">
+            <option value="Cash">Cash</option>
+            <option value="UPI">UPI</option>
+            <option value="Card">Card</option>
+            <option value="Split">Split</option>
+            <option value="Pending">Pay Later / Pending</option>
+          </select>
+        </div>
+        <div>
+          <label for="ordPaid">Paid Amount (₹)</label>
+          <input type="number" id="ordPaid" min="0" step="0.01" value="0">
+        </div>
+      </div>
+      <div class="flex-between" style="margin-top:8px;">
+        <div style="font-size:13px;"><strong>Net Fee: <span id="ordNetLbl">₹0.00</span></strong></div>
+        <div class="flex-row">
+          <button type="button" class="btn btn-soft" onclick="closeModal('newOrderModal')">Cancel</button>
+          <button type="submit" class="btn btn-green" id="ordSubmitBtn">Create Order & Generate Barcode</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: EDIT / ADD CATALOG TEST & ANALYTE SCHEMA -->
+<div id="testCatalogModal" class="modal-bg hidden">
+  <div class="modal modal-lg">
+    <div class="card-header">
+      <h3 class="card-title" id="tcModalTitle">Add Diagnostic Test</h3>
+      <button type="button" class="btn btn-soft btn-xs" onclick="closeModal('testCatalogModal')">Close</button>
+    </div>
+    <form onsubmit="saveCatalogTest(event)">
+      <div class="grid3">
+        <div>
+          <label for="tcCode">Test Code *</label>
+          <input type="text" id="tcCode" required placeholder="e.g. CBC or LFT">
+        </div>
+        <div style="grid-column:span 2;">
+          <label for="tcName">Full Test Name *</label>
+          <input type="text" id="tcName" required placeholder="e.g. Complete Blood Count">
+        </div>
+      </div>
+      <div class="grid4">
+        <div>
+          <label for="tcCat">Category</label>
+          <select id="tcCat"></select>
+        </div>
+        <div>
+          <label for="tcSample">Specimen / Sample</label>
+          <select id="tcSample"></select>
+        </div>
+        <div>
+          <label for="tcTube">Tube / Container Color</label>
+          <select id="tcTube"></select>
+        </div>
+        <div>
+          <label for="tcPrice">Price (₹)</label>
+          <input type="number" id="tcPrice" min="0" step="1" value="350">
+        </div>
+      </div>
+      <div class="grid3">
+        <div>
+          <label for="tcDiscPct">Default Discount (%)</label>
+          <input type="number" id="tcDiscPct" min="0" max="100" step="0.5" value="0">
+        </div>
+        <div>
+          <label for="tcTat">Standard TAT (Minutes)</label>
+          <input type="number" id="tcTat" min="5" value="120">
+        </div>
+        <div>
+          <label class="checkbox-inline" style="margin-top:20px;"><input type="checkbox" id="tcFasting"> Fasting Required (8-12 Hrs)</label>
+        </div>
+      </div>
+      <div class="mb-8">
+        <label for="tcPrep">Patient Preparation / Pre-Analytical Instructions</label>
+        <input type="text" id="tcPrep" placeholder="e.g. 10-12 hours overnight fasting, plain water allowed">
+      </div>
+
+      <div class="flex-between" style="margin:10px 0 6px;">
+        <strong>Analyte / Result Parameter Schema</strong>
+        <button type="button" class="btn btn-soft btn-xs" onclick="addSchemaParamRow()">+ Add Parameter</button>
+      </div>
+      <div id="tcParamsBox" style="max-height:220px;overflow-y:auto;"></div>
+
+      <div class="flex-row" style="justify-content:flex-end;margin-top:12px;">
+        <button type="button" class="btn btn-soft" onclick="closeModal('testCatalogModal')">Cancel</button>
+        <button type="submit" class="btn btn-green">Save Test to Catalog</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: CHANGE OWN PASSWORD -->
+<div id="pwdModal" class="modal-bg hidden">
+  <div class="modal modal-sm">
+    <div class="card-header"><h3 class="card-title" id="pwdModalTitle">Change My Password</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('pwdModal')">Close</button></div>
+    <form onsubmit="submitOwnPwd(event)">
+      <label for="oldPwd">Current Password</label>
+      <input type="password" id="oldPwd" required autocomplete="current-password">
+      <label for="newPwd">New Password (min 8 chars)</label>
+      <input type="password" id="newPwd" required minlength="8" autocomplete="new-password">
+      <label for="confPwd">Confirm New Password</label>
+      <input type="password" id="confPwd" required minlength="8" autocomplete="new-password">
+      <button type="submit" class="btn" style="width:100%;">Update Password</button>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: SUPPORT TICKET -->
+<div id="ticketModal" class="modal-bg hidden">
+  <div class="modal">
+    <div class="card-header"><h3 class="card-title">Contact ClinicOS Support</h3><button type="button" class="btn btn-soft btn-xs" onclick="closeModal('ticketModal')">Close</button></div>
+    <form onsubmit="submitSupportTicket(event)">
+      <div class="grid2">
+        <div>
+          <label for="tktCat">Category</label>
+          <select id="tktCat"><option value="general">Lab / Report Issue</option><option value="printer">Barcode / Report Print</option></select>
+        </div>
+        <div>
+          <label for="tktPrio">Priority</label>
+          <select id="tktPrio"><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select>
+        </div>
+      </div>
+      <label for="tktSub">Subject</label>
+      <input type="text" id="tktSub" required placeholder="Brief summary...">
+      <label for="tktDesc">Details</label>
+      <textarea id="tktDesc" placeholder="Describe the issue..."></textarea>
+      <button type="submit" class="btn" style="width:100%;">Submit Support Ticket</button>
+    </form>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./config.js"></script>
+<script src="./common.js"></script>
+<script>
+const lState = {
+    token: getSessionToken(CONFIG.STORAGE.STAFF_TOKEN),
+    user: null, clinic: null, catalog: [], orders: [], opdTokens: [], stats: {},
+    archiveOrders: [], archiveSummary: {},
+    queueVersion: null, metaVersion: null, today: getTodayIST(), targetDay: getTodayIST(),
+    pollTimer: null, pollInFlight: false, turnstileToken: "", captchaId: "", turnstileWidgetId: null,
+    workFilter: "all", selectedOrderId: null, draftOrder: null,
+    orderBuilderTests: [], orderSourceVisit: null, orderPatient: null,
+    editingTestId: null, schemaParams: []
+};
+
+function goPortal(file) { window.location.href = `${file}?c=${encodeURIComponent(CONFIG.TENANT.SLUG)}`; }
+function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
+
+function labPopulateStaticDropdowns() {
+    const catOpts = LAB_CATEGORIES.map((c) => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join("");
+    document.getElementById("wCatFilter").innerHTML = `<option value="">All Categories</option>${catOpts}`;
+    document.getElementById("rCat").innerHTML = `<option value="">All Categories</option>${catOpts}`;
+    document.getElementById("catFilter").innerHTML = `<option value="">All Categories</option>${catOpts}`;
+    document.getElementById("tcCat").innerHTML = catOpts;
+
+    const smpOpts = LAB_SAMPLE_TYPES.map((s) => `<option value="${escapeHTML(s)}">${escapeHTML(s)}</option>`).join("");
+    document.getElementById("catSampleFilter").innerHTML = `<option value="">All Specimen Types</option>${smpOpts}`;
+    document.getElementById("tcSample").innerHTML = smpOpts;
+    document.getElementById("tcTube").innerHTML = Object.keys(LAB_CONTAINER_COLORS).map((c) => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join("");
+
+    const today = getTodayIST();
+    document.getElementById("wDateFilter").value = today;
+    document.getElementById("rFrom").value = today;
+    document.getElementById("rTo").value = today;
+}
+
+async function initLabCaptcha() {
+    if (isTurnstileEnabled()) {
+        try {
+            await loadTurnstileScript();
+            const box = document.getElementById("captchaContainer");
+            box.innerHTML = `<div id="tsLabMount"></div>`;
+            lState.turnstileToken = "";
+            lState.turnstileWidgetId = window.turnstile.render("#tsLabMount", {
+                sitekey: CONFIG.SECURITY.TURNSTILE_SITE_KEY,
+                callback: (t) => { lState.turnstileToken = t; },
+                "expired-callback": () => { lState.turnstileToken = ""; }
+            });
+            return;
+        } catch (_) {}
+    }
+    const res = await api("getCaptcha");
+    const box = document.getElementById("captchaContainer");
+    if (res.success && res.captcha_id) {
+        lState.captchaId = res.captcha_id;
+        box.innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;"><div id="labCapSvg" style="border:1px solid var(--border);border-radius:var(--r-sm);background:#fff;padding:4px;line-height:0;"></div><button type="button" class="btn btn-soft btn-xs" onclick="initLabCaptcha()">Refresh</button></div><input type="text" id="labCapAns" required placeholder="Type characters shown above" autocomplete="off">`;
+        renderSafeCaptchaSvg("labCapSvg", res.svg);
+    } else {
+        box.innerHTML = `<div class="alert a-red">Security check failed. <button type="button" class="btn btn-soft btn-xs" onclick="initLabCaptcha()">Retry</button></div>`;
+    }
+}
+
+async function handleLabLogin(e) {
+    e.preventDefault();
+    const btn = document.getElementById("loginBtn");
+    const msgEl = document.getElementById("loginMsg");
+    msgEl.classList.add("hidden");
+    const username = document.getElementById("loginUser").value.trim();
+    const password = document.getElementById("loginPwd").value;
+    btn.disabled = true; btn.textContent = "Signing in...";
+    const capAns = (document.getElementById("labCapAns") || {}).value || "";
+    const res = await api("staffLogin", {
+        slug: CONFIG.TENANT.SLUG, username, password, portal: "lab",
+        turnstileToken: lState.turnstileToken, captcha_id: lState.captchaId, captcha_answer: capAns
+    });
+    btn.disabled = false; btn.textContent = "Sign In to Laboratory Portal";
+    if (!res.success) {
+        msgEl.textContent = res.message || "Sign in failed.";
+        msgEl.classList.remove("hidden");
+        if (window.turnstile && lState.turnstileWidgetId !== null) {
+            lState.turnstileToken = "";
+            try { window.turnstile.reset(lState.turnstileWidgetId); } catch (_) {}
+        } else {
+            initLabCaptcha();
+        }
+        return;
+    }
+    lState.token = res.token; lState.user = res.user;
+    setSessionToken(CONFIG.STORAGE.STAFF_TOKEN, lState.token);
+    await enterLabApp();
+}
+
+async function labLogout(revoke = true) {
+    if (lState.pollTimer) { clearInterval(lState.pollTimer); lState.pollTimer = null; }
+    if (revoke && lState.token) { try { await api("revokeSession", { token: lState.token, kind: "staff" }); } catch (_) {} }
+    lState.token = ""; lState.user = null;
+    clearSessionToken(CONFIG.STORAGE.STAFF_TOKEN);
+    document.getElementById("appView").classList.add("hidden");
+    document.getElementById("planLockView").classList.add("hidden");
+    document.getElementById("loginView").classList.remove("hidden");
+    initLabCaptcha();
+}
+
+async function enterLabApp() {
+    document.getElementById("loginView").classList.add("hidden");
+    document.getElementById("planLockView").classList.add("hidden");
+    const ok = await pollLabDashboard(true);
+    if (!ok) return;
+    document.getElementById("appView").classList.remove("hidden");
+    if (lState.user && lState.user.must_change_password) openPasswordModal(true);
+    if (lState.pollTimer) clearInterval(lState.pollTimer);
+    lState.pollTimer = setInterval(() => { if (!document.hidden && lState.token) pollLabDashboard(false); }, 6000);
+}
+
+async function pollLabDashboard(force = false) {
+    if (lState.pollInFlight) return true;
+    lState.pollInFlight = true;
+    try {
+        const res = await api("getStaffDashboard", {
+            slug: CONFIG.TENANT.SLUG, portal: "lab", token: lState.token,
+            known_version: force ? null : lState.queueVersion,
+            known_meta_version: force ? null : lState.metaVersion,
+            day: lState.targetDay,
+            known_day: lState.targetDay
+        });
+
+        if (res.plan_locked) {
+            if (lState.pollTimer) { clearInterval(lState.pollTimer); lState.pollTimer = null; }
+            document.getElementById("appView").classList.add("hidden");
+            document.getElementById("planLockView").classList.remove("hidden");
+            document.getElementById("lockClinicName").textContent = `${res.clinic_name || "Clinic"} — Hospital Pro Required`;
+            document.getElementById("lockMessage").textContent = res.message || "Hospital Pro plan required for Dedicated Laboratory Portal.";
+            if (res.support_phone) document.getElementById("lockSupportPhone").textContent = `ClinicOS Support: ${res.support_phone}`;
+            return false;
+        }
+        if (res.auth_error || res.expired) {
+            showToast(res.message || "Session expired. Sign in again.", "error");
+            await labLogout(false);
+            return false;
+        }
+        if (!res.success) return false;
+        if (res.unchanged) return true;
+
+        lState.queueVersion = res.queue_version;
+        lState.metaVersion = res.meta_version;
+        lState.today = res.today || getTodayIST();
+        lState.user = res.user || lState.user;
+        if (!res.meta_unchanged) {
+            lState.clinic = res.clinic || lState.clinic;
+            lState.catalog = res.lab_catalog || [];
+            renderAnnouncements(res.announcements || []);
+            populateLabHeader();
+        }
+        lState.opdTokens = res.tokens || [];
+        lState.orders = res.lab_orders || [];
+        lState.stats = res.stats || {};
+        renderLabKpis();
+        renderWorklist();
+        if (lState.selectedOrderId && !lState.draftOrder) {
+            const refreshed = lState.orders.find((o) => o.id === lState.selectedOrderId);
+            if (refreshed) renderWorkbenchOrder(refreshed);
+        }
+        if (!document.getElementById("tabCatalog").classList.contains("hidden")) renderCatalogTable();
+        if (!document.getElementById("tabAnalytics").classList.contains("hidden")) renderTatAnalytics();
+        return true;
+    } finally {
+        lState.pollInFlight = false;
+    }
+}
+
+function renderAnnouncements(anns) {
+    document.getElementById("sysAnns").innerHTML = (anns || []).map((a) => `<div class="alert ${a.severity === "critical" ? "a-red" : a.severity === "warn" ? "a-amber" : "a-blue"}" style="margin-bottom:6px;"><strong>${escapeHTML(a.title || "Notice")}:</strong> ${escapeHTML(a.message || "")}</div>`).join("");
+}
+
+function populateLabHeader() {
+    const c = lState.clinic || {};
+    const u = lState.user || {};
+    document.title = `${c.name || "ClinicOS"} — Diagnostic Lab`;
+    document.getElementById("topClinicName").textContent = `${c.name || "Hospital"} — Pathology & Lab`;
+    document.getElementById("topMeta").textContent = `Logged in as ${u.full_name || u.username || "Staff"} • Date: ${formatDateLabel(lState.targetDay)}`;
+    const roleMap = { clinic_admin: "Clinic Admin", lab_tech: "Lab Technician", pharmacy_lab: "Pharmacy & Lab" };
+    document.getElementById("topRoleBadge").textContent = roleMap[u.role] || u.role || "Lab Tech";
+
+    const q = `?c=${encodeURIComponent(CONFIG.TENANT.SLUG)}`;
+    const isAdmin = u.role === "clinic_admin";
+    document.getElementById("topRecLink").classList.toggle("hidden", !isAdmin && u.role !== "pharmacy_lab");
+    document.getElementById("topRecLink").href = `reception.html${q}`;
+    document.getElementById("topDocLink").classList.toggle("hidden", !isAdmin);
+    document.getElementById("topDocLink").href = `doctor.html${q}`;
+    const showPharm = hasHospitalModule(c, "pharmacy") && (isAdmin || u.role === "pharmacy_lab");
+    document.getElementById("topPharmLink").classList.toggle("hidden", !showPharm);
+    document.getElementById("topPharmLink").href = `pharmacy.html${q}`;
+}
+
+function renderLabKpis() {
+    const s = lState.stats || {};
+    document.getElementById("kOpdAdvised").textContent = Number(s.pending_opd_advised || 0);
+    document.getElementById("kOrdered").textContent = Number(s.ordered || 0);
+    document.getElementById("kInLab").textContent = Number(s.sample_collected || 0) + Number(s.processing || 0);
+    document.getElementById("kVerified").textContent = Number(s.verified || 0);
+    document.getElementById("kCritSub").textContent = `Verified Ready (${Number(s.critical_count || 0)} Critical)`;
+    document.getElementById("kRevenue").textContent = `₹${Number(s.lab_revenue_today || 0).toFixed(0)}`;
+    document.getElementById("kDueSub").textContent = `Lab Revenue Today (Due ₹${Number(s.lab_due_today || 0).toFixed(0)})`;
+}
+
+function switchLabTab(tab) {
+    document.querySelectorAll("[data-ltab]").forEach((b) => b.classList.toggle("active", b.dataset.ltab === tab));
+    ["worklist", "reports", "catalog", "analytics"].forEach((t) => {
+        const cap = t.charAt(0).toUpperCase() + t.slice(1);
+        document.getElementById(`tab${cap}`).classList.toggle("hidden", t !== tab);
+    });
+    if (tab === "reports") loadLabReports();
+    if (tab === "catalog") renderCatalogTable();
+    if (tab === "analytics") renderTatAnalytics();
+}
+
+function jumpWorklistFilter(k) {
+    lState.workFilter = k;
+    switchLabTab("worklist");
+    renderWorklist();
+}
+
+function onLabDateChange() {
+    lState.targetDay = document.getElementById("wDateFilter").value || getTodayIST();
+    pollLabDashboard(true);
+}
+
+function setWorkFilter(k) { lState.workFilter = k; renderWorklist(); }
+
+function renderWorklist() {
+    const unregAdvised = (lState.opdTokens || []).filter((v) => !v.order_id);
+    const activeOrders = (lState.orders || []).filter((o) => o.status !== "cancelled");
+
+    const counts = {
+        all: unregAdvised.length + activeOrders.length,
+        opd_advised: unregAdvised.length,
+        ordered: activeOrders.filter((o) => o.status === "ordered").length,
+        in_lab: activeOrders.filter((o) => o.status === "sample_collected" || o.status === "processing").length,
+        verified: activeOrders.filter((o) => o.status === "verified" || o.status === "delivered").length,
+        stat: activeOrders.filter((o) => o.priority === "stat" || o.priority === "urgent").length + unregAdvised.filter((v) => v.is_priority).length,
+        critical: activeOrders.filter((o) => o.critical_flag).length
+    };
+
+    const pills = [
+        { k: "all", l: `All (${counts.all})` },
+        { k: "opd_advised", l: `OPD Advised (${counts.opd_advised})` },
+        { k: "ordered", l: `Awaiting Sample (${counts.ordered})` },
+        { k: "in_lab", l: `Processing (${counts.in_lab})` },
+        { k: "verified", l: `Verified (${counts.verified})` },
+        { k: "stat", l: `STAT / Urgent (${counts.stat})` },
+        { k: "critical", l: `Critical (${counts.critical})` }
+    ];
+    document.getElementById("wPills").innerHTML = pills.map((p) => `<button type="button" class="pill ${lState.workFilter === p.k ? "active" : ""}" onclick="setWorkFilter('${p.k}')">${escapeHTML(p.l)}</button>`).join("");
+
+    const catF = document.getElementById("wCatFilter").value;
+    const q = document.getElementById("wSearch").value.trim().toLowerCase();
+    const sortBy = document.getElementById("wSort").value;
+
+    let items = [];
+    if (lState.workFilter === "all" || lState.workFilter === "opd_advised" || lState.workFilter === "stat") {
+        unregAdvised.forEach((v) => {
+            if (lState.workFilter === "stat" && !v.is_priority) return;
+            if (q && !`${v.name} ${v.uhid} ${v.token_label} ${v.lab_tests}`.toLowerCase().includes(q)) return;
+            items.push({ kind: "advised", priorityRank: v.is_priority ? 2 : 3, stageRank: 0, createdAt: v.lab_updated_at || "", data: v });
+        });
+    }
+
+    if (lState.workFilter !== "opd_advised") {
+        activeOrders.forEach((o) => {
+            if (lState.workFilter === "ordered" && o.status !== "ordered") return;
+            if (lState.workFilter === "in_lab" && o.status !== "sample_collected" && o.status !== "processing") return;
+            if (lState.workFilter === "verified" && o.status !== "verified" && o.status !== "delivered") return;
+            if (lState.workFilter === "stat" && o.priority === "routine") return;
+            if (lState.workFilter === "critical" && !o.critical_flag) return;
+            const tests = o.tests_json || [];
+            if (catF && !tests.some((t) => t.category === catF)) return;
+            if (q && !`${o.order_no} ${o.sample_barcode} ${o.patient_name} ${o.uhid} ${tests.map((t) => t.name + " " + t.test_code).join(" ")}`.toLowerCase().includes(q)) return;
+            const pRank = o.priority === "stat" ? 1 : o.priority === "urgent" ? 2 : 3;
+            const sRank = o.status === "ordered" ? 1 : o.status === "sample_collected" ? 2 : o.status === "processing" ? 3 : 4;
+            items.push({ kind: "order", priorityRank: pRank, stageRank: sRank, createdAt: o.created_at || "", data: o });
+        });
+    }
+
+    items.sort((a, b) => {
+        if (sortBy === "status_flow") return a.stageRank - b.stageRank || a.priorityRank - b.priorityRank;
+        if (sortBy === "newest") return String(b.createdAt).localeCompare(String(a.createdAt));
+        if (sortBy === "oldest") return String(a.createdAt).localeCompare(String(b.createdAt));
+        return a.priorityRank - b.priorityRank || a.stageRank - b.stageRank;
+    });
+
+    document.getElementById("wQueueList").innerHTML = items.map((it) => {
+        if (it.kind === "advised") {
+            const v = it.data;
+            return `<div class="q-item" style="border-left:4px solid #f59e0b;">
+                <div class="flex-between">
+                    <div><span class="badge b-amber">OPD LAB ADVICE</span> <strong>${escapeHTML(v.name)}</strong> (${escapeHTML(v.token_label || ("#" + v.token_no))})</div>
+                    ${v.is_priority ? `<span class="badge b-red">URGENT</span>` : ""}
+                </div>
+                <div class="muted" style="margin-top:4px;">UHID: ${escapeHTML(v.uhid || "-")} • Dr. ${escapeHTML(v.doctor_name || "-")}</div>
+                <div style="font-size:12px;margin-top:5px;"><strong>Advised:</strong> ${escapeHTML(v.lab_tests)}</div>
+                <div style="margin-top:8px;">
+                    <button type="button" class="btn btn-green btn-xs" onclick="registerFromOpdVisit('${escapeJsAttr(v.id)}')">Register Order & Match Tests</button>
+                </div>
+            </div>`;
+        }
+        const o = it.data;
+        const stBadge = o.status === "verified" || o.status === "delivered" ? "b-green" : o.status === "processing" ? "b-amber" : o.status === "sample_collected" ? "b-blue" : "b-slate";
+        const isSel = lState.selectedOrderId === o.id;
+        return `<div class="q-item ${isSel ? "selected" : ""}" style="cursor:pointer;" onclick="selectLabOrder('${escapeJsAttr(o.id)}')">
+            <div class="flex-between">
+                <div>
+                    <code>${escapeHTML(o.order_no)}</code>
+                    <strong>${escapeHTML(o.patient_name)}</strong>
+                    ${o.priority !== "routine" ? `<span class="badge ${o.priority === "stat" ? "b-red" : "b-amber"}">${escapeHTML(o.priority.toUpperCase())}</span>` : ""}
+                    ${o.critical_flag ? `<span class="badge b-red">CRITICAL</span>` : ""}
+                </div>
+                <span class="badge ${stBadge}">${escapeHTML(o.status.replace("_", " ").toUpperCase())}</span>
+            </div>
+            <div class="muted" style="margin-top:4px;">UHID: ${escapeHTML(o.uhid || "-")} • ${escapeHTML(o.age || "-")}${escapeHTML(o.age_unit || "Y")}/${escapeHTML(o.gender || "-")} • ${escapeHTML(o.doctor_name || "Self")}</div>
+            <div style="font-size:11.5px;color:var(--text-secondary);margin-top:4px;">${(o.tests_json || []).map((t) => escapeHTML(t.test_code || t.name)).join(" • ")}</div>
+        </div>`;
+    }).join("") || `<div class="muted" style="text-align:center;padding:24px;">No lab orders match current filters.</div>`;
+}
+
+// =========================================================
+// WORKBENCH: SAMPLE COLLECTION, ANALYTE ENTRY & VERIFY
+// =========================================================
+function selectLabOrder(orderId) {
+    const o = (lState.orders || []).find((x) => x.id === orderId);
+    if (!o) return;
+    lState.selectedOrderId = o.id;
+    lState.draftOrder = JSON.parse(JSON.stringify(o));
+    renderWorklist();
+    renderWorkbenchOrder(lState.draftOrder);
+}
+
+function renderWorkbenchOrder(o) {
+    document.getElementById("lwTitle").textContent = `${o.order_no} — ${o.patient_name} (${o.uhid || "No UHID"})`;
+    document.getElementById("lwSub").textContent = `Barcode: ${o.sample_barcode || o.order_no} • Ref: ${o.doctor_name || "Self"} • Stage: ${o.status.replace("_", " ").toUpperCase()} • Verified By: ${o.verified_by || "Pending"}`;
+
+    const due = Number(o.balance_due || 0);
+    document.getElementById("lwTopActions").innerHTML = `
+        <button type="button" class="btn btn-soft btn-sm" onclick="printCurrentBarcode()">Barcode Labels</button>
+        ${o.status === "ordered" ? `<button type="button" class="btn btn-sm" onclick="markSampleCollected()">Mark Sample Collected</button>` : ""}
+        <button type="button" class="btn btn-soft btn-sm" onclick="printCurrentReport()">Print Report A4</button>
+        ${o.phone ? `<button type="button" class="btn btn-green btn-sm" onclick="waCurrentReport()">WhatsApp</button>` : ""}
+        ${due > 0 ? `<button type="button" class="btn btn-amber btn-sm" onclick="collectCurrentLabDue()">Collect Due ₹${due.toFixed(0)}</button>` : ""}
+    `;
+
+    // Specimen tubes checklist
+    const tests = Array.isArray(o.tests_json) ? o.tests_json : [];
+    const tubesHtml = tests.map((t) => {
+        const col = LAB_CONTAINER_COLORS[t.container_color] || "#64748b";
+        return `<span class="badge b-slate"><span class="tube-dot" style="background:${col};"></span> <strong>${escapeHTML(t.test_code || t.name)}</strong> (${escapeHTML(t.sample_type || "Sample")})</span>`;
+    }).join(" ");
+
+    const testsHtml = tests.map((t, ti) => {
+        const results = Array.isArray(t.results) ? t.results : [];
+        const rows = results.map((r, ri) => {
+            const fl = String(r.flag || "normal").toLowerCase();
+            const flClass = fl === "critical" ? "flag-critical" : fl === "high" ? "flag-high" : fl === "low" ? "flag-low" : "flag-normal";
+            const refDisp = r.ref_text || ((r.ref_low !== undefined && r.ref_high !== undefined && r.ref_low !== "" && r.ref_high !== "") ? `${r.ref_low} - ${r.ref_high}` : "-");
+            return `<div class="lab-grid">
+                <div><strong>${escapeHTML(r.label || t.name)}</strong></div>
+                <div><input type="text" value="${escapeHTML(r.value || "")}" placeholder="Enter value..." oninput="onAnalyteInput(${ti}, ${ri}, this.value)"></div>
+                <div class="muted">${escapeHTML(r.unit || "-")}</div>
+                <div class="muted">${escapeHTML(refDisp)}</div>
+                <div>
+                    <select class="badge ${flClass}" style="padding:3px 6px;" onchange="onFlagManualChange(${ti}, ${ri}, this.value)">
+                        <option value="normal" ${fl === "normal" ? "selected" : ""}>NORMAL</option>
+                        <option value="low" ${fl === "low" ? "selected" : ""}>LOW</option>
+                        <option value="high" ${fl === "high" ? "selected" : ""}>HIGH</option>
+                        <option value="critical" ${fl === "critical" ? "selected" : ""}>CRITICAL</option>
+                    </select>
+                </div>
+            </div>`;
+        }).join("");
+
+        return `<div class="section-panel" style="margin-bottom:10px;">
+            <div class="flex-between" style="margin-bottom:6px;">
+                <div><strong>${escapeHTML(t.name)}</strong> <span class="badge b-blue">${escapeHTML(t.category || "")}</span></div>
+                <button type="button" class="btn btn-soft btn-xs" onclick="addAnalyteRowToDraft(${ti})">+ Add Row</button>
+            </div>
+            ${rows}
+            <input type="text" value="${escapeHTML(t.comments || "")}" placeholder="Optional test comment / methodology..." oninput="lState.draftOrder.tests_json[${ti}].comments=this.value;" style="margin-top:6px;margin-bottom:0;">
+        </div>`;
+    }).join("");
+
+    const hasCrit = tests.some((t) => (t.results || []).some((r) => r.flag === "critical"));
+    document.getElementById("lwBody").innerHTML = `
+        <div class="flex-row" style="margin-bottom:10px;gap:6px;">${tubesHtml}</div>
+        ${hasCrit ? `<div class="allergy-banner">CRITICAL VALUE ALERT — Escalate immediately to referring physician Dr. ${escapeHTML(o.doctor_name || "-")}!</div>` : ""}
+        <div class="lab-grid" style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-muted);border-bottom:2px solid var(--border);">
+            <div>Analyte / Parameter</div><div>Measured Result</div><div>Unit</div><div>Reference Range</div><div>Flag</div>
+        </div>
+        ${testsHtml}
+        <label for="lwNotes">Overall Pathologist / Lab Notes</label>
+        <textarea id="lwNotes" placeholder="Correlation notes, repeat advise, haemolysis note...">${escapeHTML(o.clinical_notes || "")}</textarea>
+        <div class="flex-between" style="margin-top:10px;flex-wrap:wrap;gap:8px;">
+            <div class="flex-row">
+                ${o.status === "verified" ? `<button type="button" class="btn btn-soft" onclick="markDeliveredOrder()">Mark Delivered</button>` : ""}
+                ${o.status !== "verified" && o.status !== "delivered" ? `<button type="button" class="btn btn-outline-red btn-sm" onclick="cancelCurrentOrder()">Cancel Order</button>` : ""}
+            </div>
+            <div class="flex-row">
+                <button type="button" class="btn btn-soft" onclick="saveLabResults(false)">Save Draft</button>
+                <button type="button" class="btn btn-green" onclick="saveLabResults(true)">Verify & Release Report</button>
+            </div>
+        </div>`;
+}
+
+function onAnalyteInput(ti, ri, val) {
+    const o = lState.draftOrder;
+    if (!o) return;
+    const param = o.tests_json[ti].results[ri];
+    param.value = val;
+    param.flag = evaluateLabValue(val, param);
+    renderWorkbenchOrder(o);
+}
+
+function onFlagManualChange(ti, ri, fl) {
+    if (!lState.draftOrder) return;
+    lState.draftOrder.tests_json[ti].results[ri].flag = fl;
+    renderWorkbenchOrder(lState.draftOrder);
+}
+
+function addAnalyteRowToDraft(ti) {
+    if (!lState.draftOrder) return;
+    const label = "Parameter " + ((lState.draftOrder.tests_json[ti].results || []).length + 1);
+    lState.draftOrder.tests_json[ti].results.push({ key: "p_" + Date.now(), label, value: "", unit: "", ref_text: "-", flag: "normal" });
+    renderWorkbenchOrder(lState.draftOrder);
+}
+
+async function markSampleCollected() {
+    if (!lState.draftOrder) return;
+    const bc = await showPromptModal({
+        title: "Mark Sample Collected",
+        message: "Verify or scan Specimen Barcode ID:",
+        label: "Specimen Barcode ID",
+        defaultValue: lState.draftOrder.sample_barcode || lState.draftOrder.order_no,
+        confirmText: "Confirm Collected"
+    });
+    if (bc === null) return;
+    const res = await api("labManage", {
+        slug: CONFIG.TENANT.SLUG, token: lState.token, action: "collect_sample",
+        payload: { order_id: lState.draftOrder.id, sample_barcode: bc }
+    });
+    if (!res.success) { showToast(res.message || "Failed.", "error"); return; }
+    lState.draftOrder = res.order;
+    showToast(res.message || "Sample collected.");
+    await pollLabDashboard(true);
+    renderWorkbenchOrder(lState.draftOrder);
+}
+
+async function saveLabResults(verify) {
+    if (!lState.draftOrder) return;
+    if (verify) {
+        const hasCrit = (lState.draftOrder.tests_json || []).some((t) => (t.results || []).some((r) => r.flag === "critical"));
+        const msg = hasCrit
+            ? "CRITICAL VALUES DETECTED! Confirm you want to verify & flag critical alert to the clinician?"
+            : "Verify and sign this diagnostic report? It will immediately appear as Ready on Doctor & Reception portals.";
+        const ok = await showConfirmModal({ title: "Verify & Sign Lab Report", message: msg, confirmText: "Verify & Release", danger: hasCrit });
+        if (!ok) return;
+    }
+    const notes = document.getElementById("lwNotes").value.trim();
+    const res = await api("labManage", {
+        slug: CONFIG.TENANT.SLUG, token: lState.token, action: "save_results",
+        payload: { order_id: lState.draftOrder.id, tests_json: lState.draftOrder.tests_json, verify, clinical_notes: notes }
+    });
+    if (!res.success) { showToast(res.message || "Save failed.", "error"); return; }
+    lState.draftOrder = res.order;
+    showToast(res.message || "Saved.");
+    await pollLabDashboard(true);
+    renderWorkbenchOrder(lState.draftOrder);
+}
+
+async function markDeliveredOrder() {
+    if (!lState.draftOrder) return;
+    const res = await api("labManage", { slug: CONFIG.TENANT.SLUG, token: lState.token, action: "deliver_report", payload: { order_id: lState.draftOrder.id } });
+    if (!res.success) { showToast(res.message || "Failed.", "error"); return; }
+    lState.draftOrder = res.order;
+    showToast("Report marked delivered.");
+    await pollLabDashboard(true);
+    renderWorkbenchOrder(lState.draftOrder);
+}
+
+async function cancelCurrentOrder() {
+    if (!lState.draftOrder) return;
+    const reason = await showPromptModal({
+        title: "Cancel Lab Order",
+        label: "Cancellation Reason",
+        defaultValue: "Patient declined test",
+        confirmText: "Cancel Order"
+    });
+    if (reason === null) return;
+    const res = await api("labManage", { slug: CONFIG.TENANT.SLUG, token: lState.token, action: "cancel_order", payload: { order_id: lState.draftOrder.id, reason } });
+    if (!res.success) { showToast(res.message || "Cancel failed.", "error"); return; }
+    lState.selectedOrderId = null; lState.draftOrder = null;
+    document.getElementById("lwBody").innerHTML = `<div class="muted" style="text-align:center;padding:36px;">Order cancelled. Select another order from the worklist.</div>`;
+    document.getElementById("lwTopActions").innerHTML = "";
+    showToast("Order cancelled.");
+    await pollLabDashboard(true);
+}
+
+async function collectCurrentLabDue() {
+    if (!lState.draftOrder) return;
+    const o = lState.draftOrder;
+    const val = await showPromptModal({
+        title: "Collect Lab Balance",
+        message: `Collect due for ${o.order_no} (Max ₹${Number(o.balance_due).toFixed(2)})`,
+        label: "Amount (₹)",
+        inputType: "number",
+        defaultValue: String(Number(o.balance_due)),
+        min: 0.01,
+        max: Number(o.balance_due),
+        step: 0.01,
+        confirmText: "Collect"
+    });
+    if (val === null) return;
+    const res = await api("labManage", { slug: CONFIG.TENANT.SLUG, token: lState.token, action: "collect_balance", payload: { order_id: o.id, amount: Number(val), payment_mode: "Cash" } });
+    if (!res.success) { showToast(res.message || "Failed.", "error"); return; }
+    lState.draftOrder = res.order;
+    showToast("Payment collected.");
+    await pollLabDashboard(true);
+    renderWorkbenchOrder(lState.draftOrder);
+}
+
+function printCurrentBarcode() { if (lState.draftOrder) printLabSampleLabels(lState.draftOrder, lState.clinic); }
+function printCurrentReport() { if (lState.draftOrder) printLabDiagnosticReport(lState.draftOrder, lState.clinic); }
+function waCurrentReport() { if (lState.draftOrder) sendWhatsAppLabReport(lState.draftOrder, lState.clinic); }
+
+// =========================================================
+// REGISTER ORDER (OPD ADVICE OR WALK-IN)
+// =========================================================
+function openNewOrderModal() {
+    lState.orderSourceVisit = null; lState.orderPatient = null; lState.orderBuilderTests = [];
+    document.getElementById("ordModalTitle").textContent = "New Walk-In Diagnostic Lab Order";
+    document.getElementById("ordPtLookup").value = "";
+    document.getElementById("ordPtName").value = "";
+    document.getElementById("ordPtPhone").value = "";
+    document.getElementById("ordDocName").value = "Self / Walk-In";
+    document.getElementById("ordPtAge").value = "";
+    document.getElementById("ordPtGender").value = "M";
+    document.getElementById("ordPriority").value = "routine";
+    document.getElementById("ordBarcode").value = "";
+    document.getElementById("ordDisc").value = "0";
+    document.getElementById("ordPayMode").value = "Cash";
+    document.getElementById("ordPtMatches").innerHTML = "";
+    document.getElementById("ordTestFilter").value = "";
+    renderOrderTestPicker();
+    renderSelectedOrderTests();
+    document.getElementById("newOrderModal").classList.remove("hidden");
+}
+
+function registerFromOpdVisit(visitId) {
+    const v = (lState.opdTokens || []).find((x) => x.id === visitId);
+    if (!v) return;
+    openNewOrderModal();
+    lState.orderSourceVisit = v;
+    document.getElementById("ordModalTitle").textContent = `Register OPD Lab Order (${v.token_label || ("#" + v.token_no)})`;
+    document.getElementById("ordPtName").value = v.name || "";
+    document.getElementById("ordPtPhone").value = v.phone || "";
+    document.getElementById("ordDocName").value = v.doctor_name || "";
+    document.getElementById("ordPtAge").value = v.age || "";
+    document.getElementById("ordPtGender").value = v.gender || "O";
+    document.getElementById("ordPriority").value = v.is_priority ? "urgent" : "routine";
+
+    // Auto-match comma/newline separated doctor advised test strings against catalog
+    const rawParts = String(v.lab_tests || "").split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+    rawParts.forEach((txt) => {
+        const lower = txt.toLowerCase();
+        const match = (lState.catalog || []).find((c) => c.test_code.toLowerCase() === lower || c.name.toLowerCase().includes(lower) || lower.includes(c.test_code.toLowerCase()));
+        if (match && !lState.orderBuilderTests.some((x) => x.test_id === match.id)) {
+            const net = Math.round(Number(match.price || 0) * (1 - Number(match.discount_pct || 0) / 100) * 100) / 100;
+            lState.orderBuilderTests.push({ test_id: match.id, name: match.name, category: match.category, price: Number(match.price || 0), discount_pct: Number(match.discount_pct || 0), net_price: net });
+        } else if (!match) {
+            lState.orderBuilderTests.push({ test_id: "", name: txt, category: "Pathology", price: 0, discount_pct: 0, net_price: 0 });
+        }
+    });
+    renderOrderTestPicker();
+    renderSelectedOrderTests();
+}
+
+async function searchLabPatient() {
+    const q = document.getElementById("ordPtLookup").value.trim();
+    if (q.length < 2) { showToast("Enter min 2 chars.", "warn"); return; }
+    const res = await api("lookupPatient", { slug: CONFIG.TENANT.SLUG, token: lState.token, query: q, filter: "all" });
+    if (!res.success) return;
+    const pts = res.patients || [];
+    if (!pts.length) { showToast("No existing patient found.", "info"); return; }
+    document.getElementById("ordPtMatches").innerHTML = pts.slice(0, 6).map((p) => `<button type="button" class="pill" onclick='pickOrderPatient(${JSON.stringify({ id: p.id, name: p.name, phone: p.phone, uhid: p.uhid, age: p.age, gender: p.gender }).replace(/'/g, "&apos;")})'>${escapeHTML(p.name)} (${escapeHTML(p.uhid || p.phone || "")})</button>`).join("");
+}
+
+function pickOrderPatient(p) {
+    lState.orderPatient = p;
+    document.getElementById("ordPtName").value = p.name || "";
+    document.getElementById("ordPtPhone").value = p.phone || "";
+    document.getElementById("ordPtAge").value = p.age || "";
+    document.getElementById("ordPtGender").value = p.gender || "O";
+    document.getElementById("ordPtMatches").innerHTML = `<span class="badge b-green">Linked ${escapeHTML(p.uhid || p.name)}</span>`;
+}
+
+function renderOrderTestPicker() {
+    const q = document.getElementById("ordTestFilter").value.trim().toLowerCase();
+    const list = (lState.catalog || []).filter((c) => !q || `${c.test_code} ${c.name} ${c.category}`.toLowerCase().includes(q));
+    document.getElementById("ordCatalogPicker").innerHTML = list.map((c) => {
+        const picked = lState.orderBuilderTests.some((x) => x.test_id === c.id);
+        const disc = Number(c.discount_pct || 0);
+        const net = Math.round(Number(c.price || 0) * (1 - disc / 100) * 100) / 100;
+        return `<label class="checkbox-inline" style="justify-content:space-between;padding:4px 6px;border-bottom:1px solid #f1f5f9;">
+            <span><input type="checkbox" ${picked ? "checked" : ""} onchange="toggleOrderTest('${escapeJsAttr(c.id)}', this.checked)"> <strong>${escapeHTML(c.test_code)}</strong> — ${escapeHTML(c.name)} <span class="muted">(${escapeHTML(c.category)})</span></span>
+            <span>${disc > 0 ? `<span class="muted" style="text-decoration:line-through;">₹${Number(c.price || 0).toFixed(0)}</span> <strong style="color:var(--green);">₹${net.toFixed(0)}</strong> <span class="badge b-green">-${disc}%</span>` : `<strong>₹${Number(c.price || 0).toFixed(0)}</strong>`}</span>
+        </label>`;
+    }).join("") || `<div class="muted">No matching catalog tests.</div>`;
+}
+
+function toggleOrderTest(testId, checked) {
+    const c = (lState.catalog || []).find((x) => x.id === testId);
+    if (!c) return;
+    if (checked) {
+        if (!lState.orderBuilderTests.some((x) => x.test_id === c.id)) {
+            const disc = Number(c.discount_pct || 0);
+            const net = Math.round(Number(c.price || 0) * (1 - disc / 100) * 100) / 100;
+            lState.orderBuilderTests.push({ test_id: c.id, name: c.name, category: c.category, price: Number(c.price || 0), discount_pct: disc, net_price: net });
+        }
+    } else {
+        lState.orderBuilderTests = lState.orderBuilderTests.filter((x) => x.test_id !== c.id);
+    }
+    renderSelectedOrderTests();
+}
+
+function addCustomTestToOrder() {
+    const name = document.getElementById("ordCustomTestName").value.trim();
+    const price = Math.max(Number(document.getElementById("ordCustomTestPrice").value || 0), 0);
+    if (name.length < 2) { showToast("Enter custom test name.", "warn"); return; }
+    lState.orderBuilderTests.push({ test_id: "", name, category: "Pathology", price, discount_pct: 0, net_price: price });
+    document.getElementById("ordCustomTestName").value = "";
+    renderSelectedOrderTests();
+}
+
+function renderSelectedOrderTests() {
+    document.getElementById("ordSelectedSummary").innerHTML = lState.orderBuilderTests.map((t, i) => `<button type="button" class="pill active" onclick="lState.orderBuilderTests.splice(${i},1);renderOrderTestPicker();renderSelectedOrderTests();">${escapeHTML(t.name)} (₹${Number(t.net_price ?? t.price ?? 0)}) &times;</button>`).join("");
+    const sum = lState.orderBuilderTests.reduce((s, t) => s + Number(t.net_price ?? t.price ?? 0), 0);
+    document.getElementById("ordFee").value = sum.toFixed(2);
+    recalcOrderBilling(true);
+}
+
+function recalcOrderBilling(syncPaid = false) {
+    const fee = Math.max(Number(document.getElementById("ordFee").value || 0), 0);
+    const disc = Math.min(Math.max(Number(document.getElementById("ordDisc").value || 0), 0), fee);
+    const net = Math.max(fee - disc, 0);
+    document.getElementById("ordNetLbl").textContent = `₹${net.toFixed(2)}`;
+    const mode = document.getElementById("ordPayMode").value;
+    if (mode === "Pending") document.getElementById("ordPaid").value = "0";
+    else if (syncPaid) document.getElementById("ordPaid").value = net.toFixed(2);
+}
+
+async function submitNewLabOrder(e) {
+    e.preventDefault();
+    if (!lState.orderBuilderTests.length) { showToast("Select at least one test.", "warn"); return; }
+    const btn = document.getElementById("ordSubmitBtn");
+    btn.disabled = true; btn.textContent = "Creating...";
+    const v = lState.orderSourceVisit;
+    const p = lState.orderPatient;
+    const res = await api("labManage", {
+        slug: CONFIG.TENANT.SLUG, token: lState.token, action: "create_order",
+        payload: {
+            visit_id: v ? v.id : "",
+            patient_id: (v && v.patient_id) || (p && p.id) || "",
+            uhid: (v && v.uhid) || (p && p.uhid) || "",
+            patient_name: document.getElementById("ordPtName").value.trim(),
+            phone: document.getElementById("ordPtPhone").value.trim(),
+            age: document.getElementById("ordPtAge").value.trim(),
+            gender: document.getElementById("ordPtGender").value,
+            doctor_id: (v && v.doctor_id) || "",
+            doctor_name: document.getElementById("ordDocName").value.trim(),
+            priority: document.getElementById("ordPriority").value,
+            sample_barcode: document.getElementById("ordBarcode").value.trim(),
+            tests: lState.orderBuilderTests,
+            discount_amount: Number(document.getElementById("ordDisc").value || 0),
+            payment_mode: document.getElementById("ordPayMode").value,
+            paid_amount: Number(document.getElementById("ordPaid").value || 0)
+        }
+    });
+    btn.disabled = false; btn.textContent = "Create Order & Generate Barcode";
+    if (!res.success) { showToast(res.message || "Failed.", "error"); return; }
+    closeModal("newOrderModal");
+    showToast(res.message || "Lab order created!");
+    lState.selectedOrderId = res.order.id;
+    lState.draftOrder = JSON.parse(JSON.stringify(res.order));
+    await pollLabDashboard(true);
+    renderWorkbenchOrder(lState.draftOrder);
+}
+
+// =========================================================
+// TAB 2: REPORTS ARCHIVE & BILLING
+// =========================================================
+async function loadLabReports() {
+    const res = await api("labManage", {
+        slug: CONFIG.TENANT.SLUG, token: lState.token, action: "list_orders",
+        payload: {
+            from_date: document.getElementById("rFrom").value || getTodayIST(),
+            to_date: document.getElementById("rTo").value || getTodayIST(),
+            status: document.getElementById("rStatus").value,
+            priority: document.getElementById("rPriority").value,
+            category: document.getElementById("rCat").value,
+            search: document.getElementById("rSearch").value.trim(),
+            sort: document.getElementById("rSort").value,
+            limit: 100, offset: 0
+        }
+    });
+    if (!res.success) { showToast(res.message || "Failed.", "error"); return; }
+    lState.archiveOrders = res.orders || [];
+    const s = res.summary || {};
+    document.getElementById("reportsSummaryRow").innerHTML = `
+        <div class="kpi"><div class="kpi-val">${s.total_orders || 0}</div><div class="kpi-lbl">Total Orders</div></div>
+        <div class="kpi k-green"><div class="kpi-val">${s.verified_count || 0}</div><div class="kpi-lbl">Verified Reports</div></div>
+        <div class="kpi k-red"><div class="kpi-val">${s.critical_count || 0}</div><div class="kpi-lbl">Critical Flagged</div></div>
+        <div class="kpi"><div class="kpi-val">${s.avg_tat_mins || 0} min</div><div class="kpi-lbl">Avg Turnaround Time</div></div>
+        <div class="kpi k-green"><div class="kpi-val">₹${Number(s.net_collection || 0).toFixed(0)}</div><div class="kpi-lbl">Net Collected (Due ₹${Number(s.pending_due || 0).toFixed(0)})</div></div>`;
+
+    document.getElementById("reportsTbody").innerHTML = lState.archiveOrders.map((o, i) => {
+        const due = Number(o.balance_due || 0);
+        const stBadge = o.status === "verified" || o.status === "delivered" ? "b-green" : o.status === "cancelled" ? "b-slate" : "b-blue";
+        return `<tr>
+            <td><strong>${escapeHTML(o.order_no)}</strong><br><span class="muted">BC: ${escapeHTML(o.sample_barcode || "-")}</span></td>
+            <td><strong>${escapeHTML(o.patient_name)}</strong><br><span class="muted">${escapeHTML(o.uhid || "-")} ${o.doctor_name ? "• " + escapeHTML(o.doctor_name) : ""}</span></td>
+            <td>${(o.tests_json || []).map((t) => escapeHTML(t.test_code || t.name)).join(", ")}<br><span class="badge ${o.priority === "stat" ? "b-red" : o.priority === "urgent" ? "b-amber" : "b-slate"}">${escapeHTML((o.priority || "routine").toUpperCase())}</span> ${o.critical_flag ? `<span class="badge b-red">CRITICAL</span>` : ""}</td>
+            <td><span class="badge ${stBadge}">${escapeHTML(o.status.replace("_", " ").toUpperCase())}</span><br><span class="muted">${o.verified_at ? formatDateTimeIST(o.verified_at) : formatDateTimeIST(o.created_at)}</span></td>
+            <td>₹${Number(o.paid_amount || 0).toFixed(0)} / ₹${Number(o.fee || 0).toFixed(0)} (${escapeHTML(o.payment_status)})<br>${due > 0 ? `<span class="badge b-red">Due ₹${due.toFixed(0)}</span>` : ""}</td>
+            <td><div class="flex-row">
+                <button type="button" class="btn btn-soft btn-xs" onclick="openArchiveInWorkbench(${i})">Open</button>
+                <button type="button" class="btn btn-soft btn-xs" onclick="printArchiveReport(${i})">Report A4</button>
+                ${due > 0 ? `<button type="button" class="btn btn-amber btn-xs" onclick="collectArchiveDue(${i})">Collect</button>` : ""}
+                ${o.phone ? `<button type="button" class="btn btn-green btn-xs" onclick="waArchiveReport(${i})">WA</button>` : ""}
+            </div></td>
+        </tr>`;
+    }).join("") || `<tr><td colspan="6" class="muted" style="text-align:center;padding:24px;">No diagnostic orders found.</td></tr>`;
+}
+
+function openArchiveInWorkbench(i) {
+    const o = lState.archiveOrders[i];
+    if (!o) return;
+    lState.selectedOrderId = o.id;
+    lState.draftOrder = JSON.parse(JSON.stringify(o));
+    switchLabTab("worklist");
+    renderWorkbenchOrder(lState.draftOrder);
+}
+
+function printArchiveReport(i) { if (lState.archiveOrders[i]) printLabDiagnosticReport(lState.archiveOrders[i], lState.clinic); }
+function waArchiveReport(i) { if (lState.archiveOrders[i]) sendWhatsAppLabReport(lState.archiveOrders[i], lState.clinic); }
+
+async function collectArchiveDue(i) {
+    const o = lState.archiveOrders[i];
+    if (!o) return;
+    const val = await showPromptModal({
+        title: "Collect Lab Balance",
+        message: `Collect due for ${o.order_no} (Max ₹${Number(o.balance_due).toFixed(2)})`,
+        label: "Amount (₹)",
+        inputType: "number",
+        defaultValue: String(Number(o.balance_due)),
+        min: 0.01,
+        max: Number(o.balance_due),
+        step: 0.01,
+        confirmText: "Collect"
+    });
+    if (val === null) return;
+    const res = await api("labManage", { slug: CONFIG.TENANT.SLUG, token: lState.token, action: "collect_balance", payload: { order_id: o.id, amount: Number(val), payment_mode: "Cash" } });
+    if (!res.success) { showToast(res.message || "Failed.", "error"); return; }
+    showToast("Due collected.");
+    loadLabReports();
+    pollLabDashboard(true);
+}
+
+function exportLabCsv() {
+    if (!lState.archiveOrders.length) { showToast("No orders to export.", "warn"); return; }
+    const rows = lState.archiveOrders.map((o) => ({
+        Order_No: o.order_no, Barcode: o.sample_barcode, Date: o.order_day, Patient: o.patient_name, UHID: o.uhid,
+        Doctor: o.doctor_name, Priority: o.priority, Status: o.status, Critical: o.critical_flag,
+        Tests: (o.tests_json || []).map((t) => t.name).join("; "), Fee: o.fee, Paid: o.paid_amount, Due: o.balance_due, Verified_By: o.verified_by
+    }));
+    downloadCsv(`Lab_Orders_${document.getElementById("rFrom").value}_to_${document.getElementById("rTo").value}.csv`, rows);
+}
+
+// =========================================================
+// TAB 3: CATALOG & REFERENCE INTERVALS
+// =========================================================
+function renderCatalogTable() {
+    const q = document.getElementById("catSearch").value.trim().toLowerCase();
+    const cat = document.getElementById("catFilter").value;
+    const smp = document.getElementById("catSampleFilter").value;
+    const list = (lState.catalog || []).filter((c) => (!cat || c.category === cat) && (!smp || c.sample_type === smp) && (!q || `${c.test_code} ${c.name}`.toLowerCase().includes(q)));
+
+    document.getElementById("catalogTbody").innerHTML = list.map((c) => {
+        const col = LAB_CONTAINER_COLORS[c.container_color] || "#64748b";
+        const disc = Number(c.discount_pct || 0);
+        const net = Math.round(Number(c.price || 0) * (1 - disc / 100) * 100) / 100;
+        return `<tr>
+            <td><code>${escapeHTML(c.test_code)}</code> <strong>${escapeHTML(c.name)}</strong> ${c.fasting_required ? `<span class="badge b-amber">Fasting</span>` : ""}${c.prep_instructions ? `<div class="muted">${escapeHTML(c.prep_instructions)}</div>` : ""}</td>
+            <td><span class="badge b-blue">${escapeHTML(c.category)}</span></td>
+            <td><span class="tube-dot" style="background:${col};"></span> ${escapeHTML(c.sample_type)} (${escapeHTML(c.container_color || "-")})</td>
+            <td><strong>₹${Number(c.price || 0).toFixed(0)}</strong>${disc > 0 ? ` <span class="badge b-green">-${disc}% (₹${net})</span>` : ""} • TAT ${c.tat_mins || 120}m</td>
+            <td>${(c.parameters_schema || []).length} parameters</td>
+            <td><div class="flex-row">
+                <button type="button" class="btn btn-soft btn-xs" onclick="openTestCatalogModal('${escapeJsAttr(c.id)}')">Edit</button>
+                <button type="button" class="btn btn-outline-red btn-xs" onclick="deactivateCatalogTest('${escapeJsAttr(c.id)}', '${escapeJsAttr(c.name)}')">Remove</button>
+            </div></td>
+        </tr>`;
+    }).join("") || `<tr><td colspan="6" class="muted" style="text-align:center;padding:24px;">No catalog tests match filters.</td></tr>`;
+}
+
+function openTestCatalogModal(testId = null) {
+    const t = testId ? (lState.catalog || []).find((x) => x.id === testId) : null;
+    lState.editingTestId = t ? t.id : null;
+    document.getElementById("tcModalTitle").textContent = t ? `Edit ${t.test_code}` : "Add Diagnostic Test";
+    document.getElementById("tcCode").value = t ? t.test_code : "";
+    document.getElementById("tcName").value = t ? t.name : "";
+    document.getElementById("tcCat").value = t ? t.category : "Biochemistry";
+    document.getElementById("tcSample").value = t ? t.sample_type : "Serum / Plain Tube";
+    document.getElementById("tcTube").value = t ? (t.container_color || "Red/Yellow") : "Red/Yellow";
+    document.getElementById("tcPrice").value = t ? Number(t.price || 0) : 350;
+    document.getElementById("tcDiscPct").value = t ? Number(t.discount_pct || 0) : 0;
+    document.getElementById("tcTat").value = t ? Number(t.tat_mins || 120) : 120;
+    document.getElementById("tcPrep").value = t ? (t.prep_instructions || "") : "";
+    document.getElementById("tcFasting").checked = Boolean(t && t.fasting_required);
+    lState.schemaParams = t && Array.isArray(t.parameters_schema) ? JSON.parse(JSON.stringify(t.parameters_schema)) : [{ key: "res", label: "", unit: "", ref_low: "", ref_high: "", ref_text: "", critical_low: "", critical_high: "" }];
+    renderSchemaParamRows();
+    document.getElementById("testCatalogModal").classList.remove("hidden");
+}
+
+function renderSchemaParamRows() {
+    document.getElementById("tcParamsBox").innerHTML = lState.schemaParams.map((p, i) => `<div class="section-panel" style="padding:8px;margin-bottom:6px;">
+        <div class="grid4">
+            <input type="text" placeholder="Analyte Label *" value="${escapeHTML(p.label || "")}" oninput="lState.schemaParams[${i}].label=this.value">
+            <input type="text" placeholder="Unit (mg/dL)" value="${escapeHTML(p.unit || "")}" oninput="lState.schemaParams[${i}].unit=this.value">
+            <input type="text" placeholder="Ref Text (e.g. 70 - 110)" value="${escapeHTML(p.ref_text || "")}" oninput="lState.schemaParams[${i}].ref_text=this.value">
+            <button type="button" class="btn btn-outline-red btn-xs" onclick="lState.schemaParams.splice(${i},1);renderSchemaParamRows();">Remove</button>
+        </div>
+        <div class="grid4" style="margin-top:4px;">
+            <input type="number" step="0.01" placeholder="Ref Low" value="${p.ref_low ?? ""}" oninput="lState.schemaParams[${i}].ref_low=this.value">
+            <input type="number" step="0.01" placeholder="Ref High" value="${p.ref_high ?? ""}" oninput="lState.schemaParams[${i}].ref_high=this.value">
+            <input type="number" step="0.01" placeholder="Critical Low" value="${p.critical_low ?? ""}" oninput="lState.schemaParams[${i}].critical_low=this.value">
+            <input type="number" step="0.01" placeholder="Critical High" value="${p.critical_high ?? ""}" oninput="lState.schemaParams[${i}].critical_high=this.value">
+        </div>
+    </div>`).join("");
+}
+
+function addSchemaParamRow() {
+    lState.schemaParams.push({ key: "p_" + (lState.schemaParams.length + 1), label: "", unit: "", ref_low: "", ref_high: "", ref_text: "", critical_low: "", critical_high: "" });
+    renderSchemaParamRows();
+}
+
+async function saveCatalogTest(e) {
+    e.preventDefault();
+    const cleaned = lState.schemaParams.filter((p) => (p.label || "").trim().length > 0).map((p, idx) => ({
+        key: (p.key || `p_${idx + 1}`).toLowerCase().replace(/[^a-z0-9_]/g, ""),
+        label: p.label.trim(),
+        unit: (p.unit || "").trim(),
+        ref_text: (p.ref_text || "").trim(),
+        ref_low: p.ref_low !== "" && p.ref_low !== null && p.ref_low !== undefined ? Number(p.ref_low) : "",
+        ref_high: p.ref_high !== "" && p.ref_high !== null && p.ref_high !== undefined ? Number(p.ref_high) : "",
+        critical_low: p.critical_low !== "" && p.critical_low !== null && p.critical_low !== undefined ? Number(p.critical_low) : "",
+        critical_high: p.critical_high !== "" && p.critical_high !== null && p.critical_high !== undefined ? Number(p.critical_high) : ""
+    }));
+    const res = await api("labManage", {
+        slug: CONFIG.TENANT.SLUG, token: lState.token, action: "upsert_test",
+        payload: {
+            test_id: lState.editingTestId || "",
+            test_code: document.getElementById("tcCode").value.trim().toUpperCase(),
+            name: document.getElementById("tcName").value.trim(),
+            category: document.getElementById("tcCat").value,
+            sample_type: document.getElementById("tcSample").value,
+            container_color: document.getElementById("tcTube").value,
+            price: Number(document.getElementById("tcPrice").value || 0),
+            discount_pct: Number(document.getElementById("tcDiscPct").value || 0),
+            tat_mins: parseInt(document.getElementById("tcTat").value || "120", 10),
+            prep_instructions: document.getElementById("tcPrep").value.trim(),
+            fasting_required: document.getElementById("tcFasting").checked,
+            parameters_schema: cleaned
+        }
+    });
+    if (!res.success) { showToast(res.message || "Save failed.", "error"); return; }
+    closeModal("testCatalogModal");
+    showToast(res.message || "Test saved.");
+    await pollLabDashboard(true);
+    renderCatalogTable();
+}
+
+function exportLabCatalogCsv() {
+    if (!lState.catalog.length) { showToast("No tests in catalog.", "warn"); return; }
+    const rows = lState.catalog.map((c) => ({
+        Test_Code: c.test_code, Name: c.name, Category: c.category, Sample_Type: c.sample_type,
+        Container_Color: c.container_color, Price: c.price, Discount_Pct: c.discount_pct || 0,
+        TAT_Mins: c.tat_mins, Fasting: c.fasting_required ? "Yes" : "No", Prep_Instructions: c.prep_instructions || ""
+    }));
+    downloadCsv(`Lab_Test_Catalog_${getTodayIST()}.csv`, rows);
+}
+
+function openLabCatalogImport() {
+    openBulkImportModal({
+        title: "Import Diagnostic Lab Catalog & Analyte Reference Ranges",
+        subtitle: "Upload Excel or CSV with test rates & default discounts. Repeat Test Code on consecutive rows to auto-group multi-parameter panels!",
+        templateFilename: "ClinicOS_Lab_Catalog_Template.csv",
+        templateHeaders: ["Test Code", "Test Name", "Category", "Sample Type", "Tube Color", "Price", "Discount %", "TAT Mins", "Fasting", "Prep Instructions", "Analyte Label", "Unit", "Ref Low", "Ref High", "Ref Text", "Critical Low", "Critical High"],
+        templateRows: [
+            ["VITD", "Vitamin D (25-OH Total)", "Endocrinology / Hormones", "Serum / Plain Tube", "Red/Yellow", 1200, 10, 240, "No", "No special prep", "25-Hydroxy Vitamin D", "ng/mL", 30, 100, "Sufficient: 30-100", 10, 150],
+            ["ELECTRO", "Serum Electrolytes Panel", "Biochemistry", "Serum / Plain Tube", "Red/Yellow", 450, 0, 90, "No", "", "Serum Sodium (Na+)", "mEq/L", 135, 145, "135 - 145", 120, 160],
+            ["ELECTRO", "Serum Electrolytes Panel", "Biochemistry", "Serum / Plain Tube", "Red/Yellow", 450, 0, 90, "No", "", "Serum Potassium (K+)", "mEq/L", 3.5, 5.1, "3.5 - 5.1", 2.5, 6.5]
+        ],
+        aliasMap: {
+            test_code: ["testcode", "code", "shortcode"],
+            name: ["name", "testname", "panelname", "investigation"],
+            category: ["category", "department", "dept"],
+            sample_type: ["sampletype", "sample", "specimen"],
+            container_color: ["containercolor", "tubecolor", "tube", "container"],
+            price: ["price", "mrp", "fee", "rate", "charges"],
+            discount_pct: ["discountpct", "discount", "disc", "discpct"],
+            tat_mins: ["tatmins", "tat", "turnaround"],
+            fasting_required: ["fastingrequired", "fasting"],
+            prep_instructions: ["prepinstructions", "prep", "instructions"],
+            param_label: ["analytelabel", "parameter", "analyte", "param", "parameters"],
+            param_unit: ["unit", "units"],
+            ref_low: ["reflow", "low", "min"],
+            ref_high: ["refhigh", "high", "max"],
+            ref_text: ["reftext", "referencerange", "normalrange", "range"],
+            critical_low: ["criticallow", "critlow"],
+            critical_high: ["criticalhigh", "crithigh"]
+        },
+        validateAndTransform: (mapped) => {
+            const byCode = new Map();
+            const warnings = [];
+            mapped.forEach((r, idx) => {
+                const rawName = String(r.name || "").trim();
+                let code = String(r.test_code || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+                if (!code && rawName) code = rawName.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+                if (code.length < 2 || rawName.length < 2) {
+                    warnings.push(`Row ${r._rowNum}: Valid Test Code and Test Name required`);
+                    return;
+                }
+                if (!byCode.has(code)) {
+                    byCode.set(code, {
+                        test_code: code, name: rawName,
+                        category: String(r.category || "Biochemistry").trim(),
+                        sample_type: String(r.sample_type || "Serum / Plain Tube").trim(),
+                        container_color: String(r.container_color || "Red/Yellow").trim(),
+                        price: Math.max(Number(r.price) || 0, 0),
+                        discount_pct: Math.min(Math.max(Number(r.discount_pct) || 0, 0), 100),
+                        tat_mins: Math.min(Math.max(parseInt(r.tat_mins || "120", 10) || 120, 5), 10080),
+                        fasting_required: /^(true|1|yes|y)$/i.test(String(r.fasting_required || "").trim()),
+                        prep_instructions: String(r.prep_instructions || "").trim(),
+                        parameters_schema: []
+                    });
+                }
+                const entry = byCode.get(code);
+                const pRaw = String(r.param_label || "").trim();
+                if (pRaw) {
+                    // Support semicolon multi-analyte string OR single analyte columns
+                    pRaw.split(";").map((s) => s.trim()).filter(Boolean).forEach((seg, si) => {
+                        const parts = seg.split("|").map((x) => x.trim());
+                        const label = parts[0] || "";
+                        if (!label) return;
+                        entry.parameters_schema.push({
+                            key: `p_${entry.parameters_schema.length + si + 1}`,
+                            label,
+                            unit: parts[1] !== undefined ? parts[1] : String(r.param_unit || "").trim(),
+                            ref_low: parts[2] !== undefined ? (parts[2] === "" ? "" : Number(parts[2])) : (r.ref_low !== "" && r.ref_low !== undefined ? Number(r.ref_low) : ""),
+                            ref_high: parts[3] !== undefined ? (parts[3] === "" ? "" : Number(parts[3])) : (r.ref_high !== "" && r.ref_high !== undefined ? Number(r.ref_high) : ""),
+                            ref_text: parts[4] !== undefined ? parts[4] : String(r.ref_text || "").trim(),
+                            critical_low: r.critical_low !== "" && r.critical_low !== undefined ? Number(r.critical_low) : "",
+                            critical_high: r.critical_high !== "" && r.critical_high !== undefined ? Number(r.critical_high) : ""
+                        });
+                    });
+                }
+            });
+            const validRows = Array.from(byCode.values());
+            return { validRows, warnings, summaryText: `(${validRows.length} unique diagnostic tests / panels grouped)` };
+        },
+        previewColumns: [
+            { key: "test_code", label: "Code" },
+            { key: "name", label: "Test Name" },
+            { key: "category", label: "Category" },
+            { key: "price", label: "MRP (₹)" },
+            { key: "discount_pct", label: "Disc%" },
+            { key: "parameters_schema", label: "Analytes", fmt: (r) => `${(r.parameters_schema || []).length} params` }
+        ],
+        chunkSize: 200,
+        onCommitChunk: async (chunk) => api("labManage", {
+            slug: CONFIG.TENANT.SLUG, token: lState.token, action: "bulk_import_catalog", payload: { tests: chunk }
+        }),
+        onDone: async () => { await pollLabDashboard(true); renderCatalogTable(); }
+    });
+}
+
+async function deactivateCatalogTest(id, name) {
+    const ok = await showConfirmModal({
+        title: "Remove Catalog Test",
+        message: `Remove "${name}" from active diagnostic catalog? Existing historical reports are preserved.`,
+        confirmText: "Remove",
+        danger: true
+    });
+    if (!ok) return;
+    const res = await api("labManage", { slug: CONFIG.TENANT.SLUG, token: lState.token, action: "delete_test", payload: { test_id: id } });
+    if (!res.success) { showToast(res.message || "Failed.", "error"); return; }
+    showToast("Test removed.");
+    await pollLabDashboard(true);
+    renderCatalogTable();
+}
+
+// =========================================================
+// TAB 4: TAT & WORKLOAD ANALYTICS
+// =========================================================
+function renderTatAnalytics() {
+    const nowMs = Date.now();
+    const overdue = [];
+    const byCat = {};
+    (lState.orders || []).filter((o) => o.status !== "cancelled").forEach((o) => {
+        const startMs = new Date(o.collected_at || o.created_at).getTime();
+        const elapsedMins = Math.round((nowMs - startMs) / 60000);
+        const maxTat = Math.max(...(o.tests_json || []).map((t) => Number(t.tat_mins || 120)), 60);
+        if (["ordered", "sample_collected", "processing"].includes(o.status) && elapsedMins > maxTat) {
+            overdue.push({ o, elapsedMins, maxTat });
+        }
+        (o.tests_json || []).forEach((t) => {
+            const c = t.category || "Other";
+            byCat[c] = (byCat[c] || 0) + 1;
+        });
+    });
+
+    document.getElementById("overdueBadge").textContent = `${overdue.length} Overdue`;
+    document.getElementById("overdueList").innerHTML = overdue.map(({ o, elapsedMins, maxTat }) => `<div class="q-item" style="border-left:4px solid #dc2626;cursor:pointer;" onclick="selectLabOrder('${escapeJsAttr(o.id)}');switchLabTab('worklist');">
+        <strong>${escapeHTML(o.order_no)} — ${escapeHTML(o.patient_name)}</strong>
+        <div class="muted">Elapsed: <strong style="color:#dc2626;">${elapsedMins} mins</strong> (Target TAT ${maxTat} mins) • Stage: ${escapeHTML(o.status)}</div>
+    </div>`).join("") || `<div class="muted" style="text-align:center;padding:24px;">All active samples are within Turnaround Time targets.</div>`;
+
+    const entries = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+    document.getElementById("catBreakdownList").innerHTML = entries.map(([cat, cnt]) => `<div class="flex-between" style="padding:8px 0;border-bottom:1px solid #f1f5f9;">
+        <strong>${escapeHTML(cat)}</strong>
+        <span class="badge b-blue">${cnt} tests</span>
+    </div>`).join("") || `<div class="muted" style="text-align:center;padding:24px;">No active test workload yet for ${formatDateLabel(lState.targetDay)}.</div>`;
+}
+
+// =========================================================
+// PASSWORD & SUPPORT MODALS
+// =========================================================
+function openPasswordModal(forced = false) {
+    document.getElementById("pwdModalTitle").textContent = forced ? "Set Personal Password Required" : "Change My Password";
+    document.getElementById("oldPwd").value = ""; document.getElementById("newPwd").value = ""; document.getElementById("confPwd").value = "";
+    document.getElementById("pwdModal").classList.remove("hidden");
+}
+
+async function submitOwnPwd(e) {
+    e.preventDefault();
+    const old_password = document.getElementById("oldPwd").value;
+    const new_password = document.getElementById("newPwd").value;
+    if (new_password.length < 8) { showToast("Password min 8 chars.", "warn"); return; }
+    if (new_password !== document.getElementById("confPwd").value) { showToast("Passwords do not match.", "warn"); return; }
+    const res = await api("changeOwnPassword", { slug: CONFIG.TENANT.SLUG, token: lState.token, old_password, new_password });
+    if (!res.success) { showToast(res.message || "Failed.", "error"); return; }
+    closeModal("pwdModal");
+    if (lState.user) lState.user.must_change_password = false;
+    showToast("Password updated.");
+}
+
+function openTicketModal() { document.getElementById("ticketModal").classList.remove("hidden"); }
+async function submitSupportTicket(e) {
+    e.preventDefault();
+    const res = await api("submitTicket", {
+        slug: CONFIG.TENANT.SLUG, token: lState.token,
+        category: document.getElementById("tktCat").value,
+        priority: document.getElementById("tktPrio").value,
+        subject: document.getElementById("tktSub").value.trim(),
+        description: document.getElementById("tktDesc").value.trim()
+    });
+    if (!res.success) { showToast(res.message || "Failed.", "error"); return; }
+    closeModal("ticketModal");
+    document.getElementById("tktSub").value = ""; document.getElementById("tktDesc").value = "";
+    showToast(res.message || "Ticket submitted.");
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    labPopulateStaticDropdowns();
+    initInactivityAutoLock(() => { if (lState.token) { showToast("Auto-locked due to 30 mins inactivity.", "warn"); labLogout(true); } });
+    const updateNet = () => document.getElementById("offlineBanner").classList.toggle("hidden", navigator.onLine);
+    window.addEventListener("online", updateNet); window.addEventListener("offline", updateNet); updateNet();
+
+    if (lState.token) {
+        enterLabApp();
+    } else {
+        initLabCaptcha();
+    }
+});
+</script>
+</body>
+</html>
